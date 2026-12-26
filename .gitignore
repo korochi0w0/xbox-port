@@ -1,0 +1,17 @@
+# builds: too big for GitHub, and not to be shared
+/game/
+/_work/
+*.iso
+*.xbe
+*.exe
+*.o
+*.obj
+/handheld/project/xbox/bin/
+# Minecraft's pictures, sounds and other data stay on this PC
+/handheld/data/
+# never upload secrets
+.env
+*token*.txt
+__pycache__/
+# not part of the port
+/discord-bot/
