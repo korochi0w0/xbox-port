@@ -1704,6 +1704,7 @@ public:
     brs* d;
 
     bqy(int n2) {
+        this->b = this->c = this->d = NULL; // the slime's outer shell has no eyes
         if (n2 > 0) {
             this->a = new brs(this, 0, n2);
             this->a->m_a(-3.0f, 17.0f, -3.0f, 6, 6, 6);
