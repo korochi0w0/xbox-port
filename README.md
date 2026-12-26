@@ -21,7 +21,7 @@ With the Nether, the End, and the blocks, mobs and rules of Java Edition 1.12.2.
 
 <p align="center">
 <a href="docs/trailer.mp4"><img src="docs/trailer-preview.webp" alt="Moving preview of the trailer" width="90%"></a><br>
-<b><a href="docs/trailer.mp4">▶ Watch the full trailer with sound</a></b> (0:56)
+<b><a href="docs/trailer.mp4">▶ Watch the full trailer with sound</a></b> (1:07)
 </p>
 
 <a name="look"></a>
