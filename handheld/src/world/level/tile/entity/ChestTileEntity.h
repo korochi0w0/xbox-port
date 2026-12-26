@@ -35,8 +35,6 @@ public:
 
     bool stillValid(Player* player);
 
-    void clearCache();
-    void checkNeighbors();
 
     /*@Override*/
     void tick();
@@ -46,14 +44,10 @@ public:
     void startOpen();
     void stopOpen();
 
-    /*@Override*/
-    void setRemoved();
-
-	bool hasCheckedNeighbors;
-	ChestTileEntity* n;
-	ChestTileEntity* e;
-	ChestTileEntity* w;
-	ChestTileEntity* s;
+	/// The other half of a joined chest, or NULL. Looked up each time: it may be saved away with its chunk
+	ChestTileEntity* other() const;
+	/// Of the two halves, the one to the north or west comes first
+	bool isFirst() const;
 
 	float openness, oOpenness;
 	int openCount;

@@ -29,178 +29,71 @@ int ChestTile::getRenderShape()
 	//return Tile::SHAPE_ENTITYTILE_ANIMATED;
 }
 
+/// Where the other half of a joined chest is: a facing, or -1
+int ChestTile::partner( LevelSource* level, int x, int y, int z )
+{
+	const int id = level->getTile(x, y, z);
+	for (int f = Facing::NORTH; f <= Facing::EAST; ++f)
+		if (level->getTile(x + Facing::STEP_X[f], y, z + Facing::STEP_Z[f]) == id) return f;
+	return -1;
+}
+
 void ChestTile::onPlace( Level* level, int x, int y, int z )
 {
 	super::onPlace(level, x, y, z);
-	recalcLockDir(level, x, y, z);
+	join(level, x, y, z);
+}
 
-	//@fullchest
-	//int n = level->getTile(x, y, z - 1); // face = 2
-	//int s = level->getTile(x, y, z + 1); // face = 3
-	//int w = level->getTile(x - 1, y, z); // face = 4
-	//int e = level->getTile(x + 1, y, z); // face = 5
-	//if (n == id) recalcLockDir(level, x, y, z - 1);
-	//if (s == id) recalcLockDir(level, x, y, z + 1);
-	//if (w == id) recalcLockDir(level, x - 1, y, z);
-	//if (e == id) recalcLockDir(level, x + 1, y, z);
+/// Both halves look the same way, across the line they stand in
+void ChestTile::join( Level* level, int x, int y, int z )
+{
+	if (level->isClientSide) return;
+	const int f = partner(level, x, y, z);
+	if (f < 0) return;
+	const int nx = x + Facing::STEP_X[f], nz = z + Facing::STEP_Z[f];
+	const bool alongZ = f == Facing::NORTH || f == Facing::SOUTH;
+	int facing = level->getData(nx, y, nz), mine = level->getData(x, y, z);
+	const int lo = alongZ ? Facing::WEST : Facing::NORTH, hi = lo + 1;
+	if (facing != lo && facing != hi) facing = mine;
+	if (facing != lo && facing != hi) facing = hi;
+	// not against a wall if the other side is free
+	const int bx = Facing::STEP_X[facing], bz = Facing::STEP_Z[facing];
+	const bool shut = Tile::solid[level->getTile(x + bx, y, z + bz)] || Tile::solid[level->getTile(nx + bx, y, nz + bz)];
+	const bool back = Tile::solid[level->getTile(x - bx, y, z - bz)] || Tile::solid[level->getTile(nx - bx, y, nz - bz)];
+	if (shut && !back) facing ^= 1;
+	if (mine != facing) level->setData(x, y, z, facing);
+	if (level->getData(nx, y, nz) != facing) level->setData(nx, y, nz, facing);
 }
 
 void ChestTile::setPlacedBy( Level* level, int x, int y, int z, Mob* by )
 {
-	int n = level->getTile(x, y, z - 1); // face = 2
-	int s = level->getTile(x, y, z + 1); // face = 3
-	int w = level->getTile(x - 1, y, z); // face = 4
-	int e = level->getTile(x + 1, y, z); // face = 5
-
-	int facing = 0;
-	int dir = (Mth::floor(by->yRot * 4 / (360) + 0.5f)) & 3;
-
-	if (dir == 0) facing = Facing::NORTH;
-	if (dir == 1) facing = Facing::EAST;
-	if (dir == 2) facing = Facing::SOUTH;
-	if (dir == 3) facing = Facing::WEST;
-
-	if (n != id && s != id && w != id && e != id) {
+	static const int TOWARDS[4] = { Facing::NORTH, Facing::EAST, Facing::SOUTH, Facing::WEST };
+	const int facing = TOWARDS[Mth::floor(by->yRot * 4 / (360) + 0.5f) & 3], f = partner(level, x, y, z);
+	if (f < 0) { level->setData(x, y, z, facing); return; }
+	const bool alongZ = f == Facing::NORTH || f == Facing::SOUTH;
+	if (alongZ == (facing == Facing::WEST || facing == Facing::EAST)) {
+		level->setData(x + Facing::STEP_X[f], y, z + Facing::STEP_Z[f], facing);
 		level->setData(x, y, z, facing);
-	} else {
-		if ((n == id || s == id) && (facing == Facing::WEST || facing == Facing::EAST)) {
-			if (n == id) level->setData(x, y, z - 1, facing);
-			else level->setData(x, y, z + 1, facing);
-			level->setData(x, y, z, facing);
-		}
-		if ((w == id || e == id) && (facing == Facing::NORTH || facing == Facing::SOUTH)) {
-			if (w == id) level->setData(x - 1, y, z, facing);
-			else level->setData(x + 1, y, z, facing);
-			level->setData(x, y, z, facing);
-		}
-	}
+	} else join(level, x, y, z);
 }
 
-void ChestTile::recalcLockDir( Level* level, int x, int y, int z )
+void ChestTile::updateShape( LevelSource* level, int x, int y, int z )
 {
-	if (level->isClientSide)
-		return;
+	const float m = 0.025f;
+	const int f = partner(level, x, y, z);
+	setShape(f == Facing::WEST ? 0 : m, 0, f == Facing::NORTH ? 0 : m, f == Facing::EAST ? 1 : 1 - m, 1 - m - m, f == Facing::SOUTH ? 1 : 1 - m);
+}
 
-	int n = level->getTile(x, y, z - 1); // face = 2
-	int s = level->getTile(x, y, z + 1); // face = 3
-	int w = level->getTile(x - 1, y, z); // face = 4
-	int e = level->getTile(x + 1, y, z); // face = 5
-
-	// Long!
-	//@fullchest
-	int lockDir = 4;
-	/*
-	if (n == id || s == id) {
-		int w2 = level->getTile(x - 1, y, n == id ? z - 1 : z + 1);
-		int e2 = level->getTile(x + 1, y, n == id ? z - 1 : z + 1);
-
-		lockDir = 5;
-
-		int otherDir = -1;
-		if (n == id) otherDir = level->getData(x, y, z - 1);
-		else otherDir = level->getData(x, y, z + 1);
-		if (otherDir == 4) lockDir = 4;
-
-		if ((Tile::solid[w] || Tile::solid[w2]) && !Tile::solid[e] && !Tile::solid[e2]) lockDir = 5;
-		if ((Tile::solid[e] || Tile::solid[e2]) && !Tile::solid[w] && !Tile::solid[w2]) lockDir = 4;
-	} else if (w == id || e == id) {
-		int n2 = level->getTile(w == id ? x - 1 : x + 1, y, z - 1);
-		int s2 = level->getTile(w == id ? x - 1 : x + 1, y, z + 1);
-
-		lockDir = 3;
-		int otherDir = -1;
-		if (w == id) otherDir = level->getData(x - 1, y, z);
-		else otherDir = level->getData(x + 1, y, z);
-		if (otherDir == 2) lockDir = 2;
-
-		if ((Tile::solid[n] || Tile::solid[n2]) && !Tile::solid[s] && !Tile::solid[s2]) lockDir = 3;
-		if ((Tile::solid[s] || Tile::solid[s2]) && !Tile::solid[n] && !Tile::solid[n2]) lockDir = 2;
-	} else */ {
-		lockDir = level->getData(x, y, z);
-		if ((lockDir == Facing::NORTH && Tile::solid[n])
-		||  (lockDir == Facing::SOUTH && Tile::solid[s])
-		||  (lockDir == Facing::WEST  && Tile::solid[w])
-		||  (lockDir == Facing::EAST  && Tile::solid[e])) {
-			if (Tile::solid[n] && !Tile::solid[s]) lockDir = Facing::SOUTH;
-			if (Tile::solid[s] && !Tile::solid[n]) lockDir = Facing::NORTH;
-			if (Tile::solid[w] && !Tile::solid[e]) lockDir = Facing::EAST;
-			if (Tile::solid[e] && !Tile::solid[w]) lockDir = Facing::WEST;
-		}
-	}
-
-	level->setData(x, y, z, lockDir);
+void ChestTile::updateDefaultShape()
+{
+	const float m = 0.025f;
+	setShape(m, 0, m, 1 - m, 1 - m - m, 1 - m);
 }
 
 int ChestTile::getTexture( LevelSource* level, int x, int y, int z, int face )
 {
-	if (face == 1) return tex - 1;
-	if (face == 0) return tex - 1;
-
-	/*
-	int n = level->getTile(x, y, z - 1); // face = 2
-	int s = level->getTile(x, y, z + 1); // face = 3
-	int w = level->getTile(x - 1, y, z); // face = 4
-	int e = level->getTile(x + 1, y, z); // face = 5
-	*/
-
-	// Long!
-	//@fullchest
-	/*
-	if (n == id || s == id) { 
-		if (face == 2 || face == 3) return tex;
-		int offs = 0;
-		if (n == id) {
-			offs = -1;
-		}
-
-		int w2 = level->getTile(x - 1, y, n == id ? z - 1 : z + 1);
-		int e2 = level->getTile(x + 1, y, n == id ? z - 1 : z + 1);
-
-		if (face == 4) offs = -1 - offs;
-
-		int lockDir = 5;
-		if ((Tile::solid[w] || Tile::solid[w2]) && !Tile::solid[e] && !Tile::solid[e2]) lockDir = 5;
-		if ((Tile::solid[e] || Tile::solid[e2]) && !Tile::solid[w] && !Tile::solid[w2]) lockDir = 4;
-		return (face == lockDir ? tex + 16 : tex + 32) + offs;
-	} else if (w == id || e == id) {
-		if (face == 4 || face == 5) return tex;
-		int offs = 0;
-		if (w == id) {
-			offs = -1;
-		}
-
-		int n2 = level->getTile(w == id ? x - 1 : x + 1, y, z - 1);
-		int s2 = level->getTile(w == id ? x - 1 : x + 1, y, z + 1);
-
-		if (face == 3) offs = -1 - offs;
-		int lockDir = 3;
-		if ((Tile::solid[n] || Tile::solid[n2]) && !Tile::solid[s] && !Tile::solid[s2]) lockDir = 3;
-		if ((Tile::solid[s] || Tile::solid[s2]) && !Tile::solid[n] && !Tile::solid[n2]) lockDir = 2;
-
-		return (face == lockDir ? tex + 16 : tex + 32) + offs;
-	} else { */
-		//int lockDir = 3;
-		int lockDir = level->getData(x, y, z);
-
-		/*
-		if ((lockDir == Facing::NORTH && Tile::solid[n])
-			||  (lockDir == Facing::SOUTH && Tile::solid[s])
-			||  (lockDir == Facing::WEST  && Tile::solid[w])
-			||  (lockDir == Facing::EAST  && Tile::solid[e])) {
-				if (Tile::solid[n] && !Tile::solid[s]) lockDir = 3;
-				if (Tile::solid[s] && !Tile::solid[n]) lockDir = 2;
-				if (Tile::solid[w] && !Tile::solid[e]) lockDir = 5;
-				if (Tile::solid[e] && !Tile::solid[w]) lockDir = 4;
-		}
-		*/
-
-		/*
-		if (Tile::solid[n] && !Tile::solid[s]) lockDir = 3;
-		if (Tile::solid[s] && !Tile::solid[n]) lockDir = 2;
-		if (Tile::solid[w] && !Tile::solid[e]) lockDir = 5;
-		if (Tile::solid[e] && !Tile::solid[w]) lockDir = 4;
-		*/
-		return (face == lockDir)? tex + 1 : tex;
+	if (face == 1 || face == 0) return tex - 1;
+	return face == level->getData(x, y, z) ? tex + 1 : tex;
 }
 
 int ChestTile::getTexture( int face )
@@ -213,27 +106,19 @@ int ChestTile::getTexture( int face )
 
 bool ChestTile::mayPlace( Level* level, int x, int y, int z, unsigned char face )
 {
-	int chestCount = 0;
-
-	if (level->getTile(x - 1, y, z) == id) chestCount++;
-	if (level->getTile(x + 1, y, z) == id) chestCount++;
-	if (level->getTile(x, y, z - 1) == id) chestCount++;
-	if (level->getTile(x, y, z + 1) == id) chestCount++;
-
-	//@fullchest
-	if (chestCount > 0) return false;
-
-	//if (isFullChest(level, x - 1, y, z)) return false;
-	//if (isFullChest(level, x + 1, y, z)) return false;
-	//if (isFullChest(level, x, y, z - 1)) return false;
-	//if (isFullChest(level, x, y, z + 1)) return false;
-	return true;
+	int chests = 0;
+	for (int f = Facing::NORTH; f <= Facing::EAST; ++f) {
+		const int nx = x + Facing::STEP_X[f], nz = z + Facing::STEP_Z[f];
+		if (level->getTile(nx, y, nz) != id) continue;
+		if (partner(level, nx, y, nz) >= 0) return false; // that one has its other half
+		++chests;
+	}
+	return chests <= 1 && super::mayPlace(level, x, y, z, face);
 }
 
 void ChestTile::neighborChanged( Level* level, int x, int y, int z, int type )
 {
 	super::neighborChanged(level, x, y, z, type);
-	recalcLockDir(level, x, y, z);
 	TileEntity* te = level->getTileEntity(x, y, z);
 	if (te != NULL) te->clearCache();
 }
@@ -281,17 +166,8 @@ bool ChestTile::use( Level* level, int x, int y, int z, Player* player )
 	ChestTileEntity* chest = (ChestTileEntity*) te;
 
 	if (level->isSolidBlockingTile(x, y + 1, z)) return true;
-
-	// @fullchest
-	//if (level->getTile(x - 1, y, z) == id && (level->isSolidBlockingTile(x - 1, y + 1, z))) return true;
-	//if (level->getTile(x + 1, y, z) == id && (level->isSolidBlockingTile(x + 1, y + 1, z))) return true;
-	//if (level->getTile(x, y, z - 1) == id && (level->isSolidBlockingTile(x, y + 1, z - 1))) return true;
-	//if (level->getTile(x, y, z + 1) == id && (level->isSolidBlockingTile(x, y + 1, z + 1))) return true;
-
-	//if (level->getTile(x - 1, y, z) == id) container = /*new*/ CompoundContainer("Large chest", (ChestTileEntity) level->getTileEntity(x - 1, y, z), container);
-	//if (level->getTile(x + 1, y, z) == id) container = /*new*/ CompoundContainer("Large chest", container, (ChestTileEntity) level->getTileEntity(x + 1, y, z));
-	//if (level->getTile(x, y, z - 1) == id) container = /*new*/ CompoundContainer("Large chest", (ChestTileEntity) level->getTileEntity(x, y, z - 1), container);
-	//if (level->getTile(x, y, z + 1) == id) container = /*new*/ CompoundContainer("Large chest", container, (ChestTileEntity) level->getTileEntity(x, y, z + 1));
+	const int f = partner(level, x, y, z);
+	if (f >= 0 && level->isSolidBlockingTile(x + Facing::STEP_X[f], y + 1, z + Facing::STEP_Z[f])) return true;
 
 	if (level->isClientSide) {
 		return true;
@@ -305,17 +181,4 @@ bool ChestTile::use( Level* level, int x, int y, int z, Player* player )
 TileEntity* ChestTile::newTileEntity()
 {
 	return TileEntityFactory::createTileEntity(TileEntityType::Chest);
-}
-
-bool ChestTile::isFullChest( Level* level, int x, int y, int z )
-{
-	return false; //@fullchest
-	/*
-	if (level->getTile(x, y, z) != id) return false;
-	if (level->getTile(x - 1, y, z) == id) return true;
-	if (level->getTile(x + 1, y, z) == id) return true;
-	if (level->getTile(x, y, z - 1) == id) return true;
-	if (level->getTile(x, y, z + 1) == id) return true;
-	return false;
-	*/
 }

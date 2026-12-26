@@ -1,4 +1,5 @@
 #include "BiomeSource.h"
+#include "../levelgen/BigStructures.h"
 #include "Biome.h"
 #include "../Level.h"
 #include "../LevelConstants.h"
@@ -204,9 +205,10 @@ BiomeSource::BiomeSource( Level* level )
 	if (!level->rule(GameRule::SUPERFLAT) && level->dimension->id == 0 && CHUNK_CACHE_WIDTH > CHUNK_SLOTS) build();
 }
 
-int BiomeSource::variety(long seed, int scale) {
+int BiomeSource::variety(long seed, int scale, int* worth) {
 	BiomeSource s(seed, scale);
 	s.build();
+	if (worth) *worth = BigStructures::worth(&s);
 	bool seen[256] = { false };
 	int n = 0;
 	for (unsigned i = 0; i < s.map.size(); ++i) if (!seen[s.map[i]]) { seen[s.map[i]] = true; ++n; }

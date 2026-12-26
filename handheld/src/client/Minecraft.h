@@ -68,7 +68,13 @@ public:
 	void handleBuildAction(BuildActionIntention*);
 
 	/// Move the player to another dimension at the end of this tick
-	void requestDimension(int dimension) { _pendingDimension = dimension; _hasPendingDimension = true; }
+	void requestDimension(int dimension);
+	/// For a game on another console (network/LinkPlay.h)
+	bool mayLeaveLevel() const { return !isGeneratingLevel && (!level || _hasSignaledGeneratingLevelFinished); }
+	bool isMakingLevel() const { return isGeneratingLevel; }
+	void dropLevel();
+	void takeLevel(Level* next);
+	void breakSeen(int x, int y, int z, int tile, int data);
 	int getDimensionTravel() const { return _travelTo; }
 	bool isCreativeMode();
 	void setIsCreativeMode(bool isCreative);

@@ -733,7 +733,7 @@ static void dispense(Level* level, JavaTileEntity* box, int x, int y, int z, int
 	const char* sound = "block.dispenser.dispense";
 	Entity* e = NULL;
 	if (drops) {
-		if (ChestTileEntity* to = JavaBoxes::at(level, ax, ay, az)) { ItemInstance one(it); one.count = 1; if (to->push(one)) { if (--it.count <= 0) box->clearSlot(slot); } return; }
+		if (ChestTileEntity* to = JavaBoxes::at(level, ax, ay, az)) { ItemInstance one(it); one.count = 1; if (JavaBoxes::push(to, one)) { if (--it.count <= 0) box->clearSlot(slot); } return; }
 		used = false;
 	} else switch (id) {
 		case 262: case 440: { Arrow* a = new Arrow(level, px, py, pz); if (id == 440) a->potion = aux; a->pickup = true; a->playerArrow = true; a->shoot((float)SX[f], SY[f] + 0.1f, (float)SZ[f], 1.1f, 6); e = a; sound = "block.dispenser.launch"; break; }

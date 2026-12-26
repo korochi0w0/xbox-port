@@ -19,7 +19,7 @@ class BiomeSource
 public:
     BiomeSource(Level* level);
 	/// Only the map, to see how many kinds a seed would give
-	static int variety(long seed, int scale);
+	static int variety(long seed, int scale, int* worth = NULL);
 
     Biome* getBiome(int x, int z);
 	/// Ids for the columns of a chunk, by z << 4 | x

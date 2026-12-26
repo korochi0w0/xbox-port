@@ -14,8 +14,10 @@ class ChestRenderer: public TileEntityRenderer
     void render(TileEntity* chest, float x, float y, float z, float a);
 
 private:
-    ChestModel chestModel;
-    //LargeChestModel* largeChestModel;
+public:
+    ChestRenderer(): largeChestModel(true) {}
+private:
+    ChestModel chestModel, largeChestModel;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_RENDERER_TILEENTITY__ChestRenderer_H__*/

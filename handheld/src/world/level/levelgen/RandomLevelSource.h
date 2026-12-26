@@ -29,6 +29,8 @@ public:
     bool tick() { return false; }
     Biome::MobList getMobsAt(const MobCategory& mobCategory, int x, int y, int z);
 	bool shouldSave() { return true; }
+	/// The highest block of the bare land, water included, for places far from any chunk
+	int groundOf(int xc, int zc, int x, int z);
 	std::string gatherStats() { return "RandomLevelSource"; }
 private:
 	enum { NX = 5, NY = 17, NZ = 5, SEA = 63 };

@@ -1,4 +1,5 @@
 #include "StructureBuilder.h"
+#include "BigStructures.h"
 #include "../Level.h"
 #include "../dimension/OtherDimensions.h"
 #include "../tile/Tile.h"
@@ -59,12 +60,12 @@ void StructureBuilder::buildMissing(Level* level) {
 	const int dim = level->dimension->id;
 	const int flag = dim == Dimension::NETHER ? LevelData::BUILT_NETHER : dim == Dimension::END ? LevelData::BUILT_END : LevelData::BUILT_OVERWORLD;
 	const bool lost = level->getLevelStorage() && level->getLevelStorage()->blocksLost(), built = data->hasFlag(flag) && !lost;
-	const bool city = dim == Dimension::END && (lost || !data->hasFlag(LevelData::BUILT_END_CITY));
+	const bool city = dim == Dimension::END && (lost || !data->hasFlag(LevelData::BUILT_END_ISLES));
 	if (built && !city) return;
 
 	const bool neighbours = level->noNeighborUpdate;
 	level->noNeighborUpdate = true;
-	if (city) StructureBuilder(level, 0x3C17).endCity();
+	if (city) { BigStructures::endCities(level); BigStructures::gateway(level, data->hasFlag(LevelData::DRAGON_DEAD)); }
 	if (built) { }
 	else if (dim == Dimension::NETHER) {
 		if (data->rule(GameRule::STRUCTURES)) StructureBuilder(level, 0x46F7).fortress();
@@ -82,7 +83,7 @@ void StructureBuilder::buildMissing(Level* level) {
 	if (dim == Dimension::END && lost && data->hasFlag(LevelData::DRAGON_DEAD)) buildExitPortal(level, true);
 	level->noNeighborUpdate = neighbours;
 	data->setFlag(flag);
-	if (city) data->setFlag(LevelData::BUILT_END_CITY);
+	if (city) data->setFlag(LevelData::BUILT_END_ISLES);
 }
 
 //
@@ -349,6 +350,7 @@ void StructureBuilder::buildExitPortal(Level* level, bool open) {
 void StructureBuilder::openExitPortal(Level* level) {
 	level->getLevelData()->setFlag(LevelData::DRAGON_DEAD);
 	buildExitPortal(level, true);
+	BigStructures::gateway(level, true);
 	level->saveLevelData();
 }
 
@@ -376,59 +378,6 @@ void StructureBuilder::callDragon(Level* level) {
 	level->addEntity(dragon);
 	level->playSound(dragon, "entity.enderdragon.growl", 10, 1);
 	level->saveLevelData();
-}
-
-//
-// A tower of the End's own: shulkers on the way up, and a pair of elytra at the top
-//
-void StructureBuilder::endCity() {
-	const int C = EndDimension::CENTER;
-	int cx = 0, cz = 0, y = 0;
-	for (int i = 0; i < 40 && !y; ++i) { // out where the island is still broad enough
-		const float a = random.nextFloat() * Mth::TWO_PI, r = 62 + random.nextFloat() * 14;
-		cx = C + (int)(Mth::cos(a) * r); cz = C + (int)(Mth::sin(a) * r);
-		int lo = 127, hi = 0;
-		for (int x = -4; x <= 4; x += 4) for (int z = -4; z <= 4; z += 4) {
-			int h = 100;
-			while (h > 10 && level->getTile(cx + x, h, cz + z) != Tile::whiteStone->id) --h;
-			lo = Mth::Min(lo, h); hi = Mth::Max(hi, h);
-		}
-		if (lo > 40 && hi - lo < 9 && hi < 70) y = lo;
-	}
-	if (!y) return;
-	const int wall = JavaId::PURPUR, pillar = JavaId::PURPUR_PILLAR, brick = JavaId::END_BRICKS, R = 4, FLOORS = 4, H = 7;
-	for (int f = 0; f <= FLOORS; ++f) {
-		const int y0 = y + f * H, r = f == FLOORS ? R + 1 : R;
-		for (int x = -r; x <= r; ++x) for (int z = -r; z <= r; ++z) {
-			const int ax = Mth::abs(x), az = Mth::abs(z);
-			const bool side = ax == r || az == r, corner = ax == r && az == r;
-			set(cx + x, y0, cz + z, side ? brick : wall);
-			for (int h = 1; h < H; ++h) {
-				const bool door = f == 0 && x == 0 && z == -r && h < 4, window = f > 0 && (ax == 0 || az == 0) && h > 1 && h < 5;
-				int t = 0;
-				if (side && !door) t = corner ? pillar : window ? 95 : wall;
-				if (f == FLOORS && side && h > 1) t = corner && h < 5 ? pillar : 0;
-				set(cx + x, y0 + h, cz + z, t, t == 95 ? 2 : 0);
-			}
-		}
-		// rods for light, and a way up along the wall
-		for (int k = 0; k < 4; ++k) set(cx + (k & 1 ? r - 1 : 1 - r), y0 + 1, cz + (k & 2 ? r - 1 : 1 - r), JavaId::END_ROD, 1);
-	}
-	for (int h = 1; h <= FLOORS * H; ++h) set(cx + R - 1, y + h, cz, Tile::ladder->id, 4);
-	for (int f = 1; f < FLOORS; ++f) for (int k = 0; k < 2; ++k) {
-		Mob* m = MobFactory::CreateMob(MobTypes::Shulker, level);
-		m->moveTo(cx + (k ? -2 : 1) + 0.5f, y + f * H + 1.0f, cz + (k ? 2 : -2) + 0.5f, 0, 0);
-		level->addEntity(m);
-	}
-	const int loot[][3] = { { 264, 4, 7 }, { 265, 8, 8 }, { 266, 6, 7 }, { 388, 5, 6 }, { 403, 1, 1 }, { 419, 1, 1 }, { 329, 1, 1 }, { 276, 1, 1 }, { 435, 4, 5 } };
-	chest(cx - 2, y + (FLOORS - 1) * H + 1, cz - 2, loot, 9);
-	chest(cx - 3, y + FLOORS * H + 1, cz + 3, loot, 9);
-	// the treasure hangs in a frame on a pillar in the middle of the roof
-	for (int h = 1; h < 4; ++h) set(cx, y + FLOORS * H + h, cz, pillar);
-	ItemFrame* frame = new ItemFrame(level, cx, y + FLOORS * H + 2, cz, Direction::NORTH);
-	frame->item = ItemInstance(443, 1, 0);
-	level->addEntity(frame);
-	LOGI("End tower at %d %d %d\n", cx, y, cz);
 }
 
 //

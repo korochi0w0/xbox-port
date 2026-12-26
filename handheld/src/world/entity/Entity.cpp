@@ -512,7 +512,7 @@ void Entity::baseTick()
 		onFire = 0;
 	}
 	if (level->isClientSide) {
-	    onFire = 0;
+	    if (onFire > 0) onFire--; // burns as long as the host says so
 	} else {
 	    if (onFire > 0) {
 	        if (fireImmune) {

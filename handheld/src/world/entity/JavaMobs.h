@@ -58,6 +58,7 @@ public:
 	bool resting() const { return rest; }
 	bool flying() const { return !onGround; }
 	bool saddled() const { return saddle; }
+	void setRider(int id) { rider = id; }
 	bool ridden() const { return rider != 0; }
 	bool hasChest() const { return false; }
 	bool dancing() const { return false; }

@@ -1,3 +1,4 @@
+#include "JavaTiles.h"
 #include "StemTile.h"
 StemTile::StemTile( int id, Tile* fruit )
 : super(id, 15 + 6 * 16),
@@ -134,12 +135,11 @@ void StemTile::spawnResources( Level* level, int x, int y, int z, int data, floa
 		return;
 	}
 
-	Item* seed = NULL;
-	//if (fruit == Tile::pumpkin) seed = Item::seeds_pumpkin;
+	Item* seed = Item::items[JavaId::PUMPKIN_SEEDS]; // breaking a pumpkin stem used to stop the game
 	if (fruit == Tile::melon) seed = Item::seeds_melon;
 	for (int i = 0; i < 3; i++) {
 		if (level->random.nextInt(5 * 3) > data) continue;
-		popResource(level, x, y, z, ItemInstance(seed));
+		if (seed) popResource(level, x, y, z, ItemInstance(seed));
 	}
 }
 

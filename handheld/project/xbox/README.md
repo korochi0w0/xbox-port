@@ -12,7 +12,7 @@ to yourself.
 | --- | --- |
 | Gameplay, both new dimensions, menus, saving | Each part tried in a PC test build that shares the game code, using scripted controller input plus test commands (teleport, give item). Not played start to finish by hand. Sound output was compared with the original of one music disc by a program; nobody has listened to it |
 | Console build | The real `default.xbe` was run on a CPU emulator with a stand-in for the Xbox kernel, video, pad and sound hardware, limited to the memory xemu reported: the world menu, a new large world, walking while land loads, the third person camera, options, the Nether, the End and back, save and reload. The newer blocks, creatures, screens, weather and items were tried in the PC build only |
-| xemu | An earlier build started and was playable there. This one has not been run in it yet, and the frame rate is unknown. There is more to draw and to think about than before |
+| xemu | An earlier build started and was playable there. Build 16 has not been run in it yet, and System Link has only been tried between two copies of the PC build, not between two consoles, and the frame rate is unknown. There is more to draw and to think about than before |
 
 The first console build crashed after start-up in xemu. Two causes, both fixed:
 every file open failed (`xbox_fopen` called itself), and pbgl switched texturing
@@ -61,7 +61,7 @@ To glide, wear elytra, jump, and jump again while you fall. A shield in the left
 **Interface**
 * The menus follow the Xbox 360 Edition: Change Skin (ten skins, eight of them drawn for this port), How To Play (26 pages), Controls, Settings, Credits, Create World with More Options, loading screen with tips, Players and Host Options, exit questions, and a hint the first time you look at a kind of block. Left out: mini games, bought packs and everything that needs a network.
 * World rules, kept in the save: fire spreads, TNT explodes, daylight and weather cycle, keep inventory, mob spawning, griefing and loot, tile drops, natural regeneration. New worlds can be flat, have a bonus chest, no structures, or larger biomes. `gamerule` works in command blocks.
-* One world menu with Load, Create and Join tabs (triggers change tab). Create holds new worlds (name, seed, mode, difficulty) and the tutorial. Join only says that there is no network play.
+* One world menu with Load, Create and Join tabs (triggers change tab). Create holds new worlds (name, seed, mode, difficulty) and the tutorial. Join lists the games on the local network.
 * The tutorial is a normal survival world with a hint box that goes from looking around to the first tools and food. Delete the world on Load to start it over.
 * A title screen after the Xbox 360 Edition: logo with a subtitle, a yellow line from Java's own list, Play Game, Help & Options and Exit Game. Help & Options holds How To Play, Controls and Settings. The pause menu matches.
 * The Controls screen shows an original Xbox pad with a line to every button, and what each does in the chosen layout.
@@ -152,17 +152,23 @@ To glide, wear elytra, jump, and jump again while you fall. A shield in the left
 
 Existing 0.6.1 worlds get the portals the first time they are opened. Back them up first.
 
+### System Link
+
+* Host: turn **Online Game** on (Y on the Load tab, or the box on Create), then open a world.
+* Guests: **Play Game > Join**, pick the world.
+* Two consoles need a switch, a router or a crossed cable. Without DHCP they make up 169.254.x.x addresses. TCP port 19132, UDP port 19133.
+* What a guest carries is kept in the host's world as `guest_<name>.dat`.
+* `src/network/LinkPlay.*` is the game side, `src/network/Wire.*` the sockets (lwIP on the console).
+
 ## Differences from the PC game
 
 * The Nether and the End are 256 x 256 blocks. One Nether block is about 3.4 overworld blocks in a new world, not 8.
-* No multiplayer.
-* Not here: the gateway to the outer End islands, patterns on shields, cloning and zooming maps, several stars or trails on one rocket. The knowledge book does nothing, as every recipe is known.
-* No ocean monuments, woodland mansions, full End cities or outer End islands. The stronghold is only its portal room.
+* Multiplayer is over the local network only (System Link, up to four consoles): no internet play, no split screen, no chat. Everybody has to stay within about 7 chunks of the host, whose console keeps the land; whoever falls behind is brought to him. Only the host can take the group to the Nether or the End. Leads can't be tied to fences by a guest.
+* Not here: patterns on shields, cloning and zooming maps, several stars or trails on one rocket. The knowledge book does nothing, as every recipe is known.
+* Worlds made before build 16 get no ocean monument or mansion. A new world has up to two monuments and one mansion, if it has the right land. The End has two cities on islands of their own, reached through gateways with an ender pearl, instead of endless outer islands. The stronghold is only its portal room.
 * A shulker box drops what is in it when broken. A beacon changes its effect when used, without a screen.
 * No curses. No wait between sword swings, as in Java since 1.9.
-* Items whose place in Java is a structure this game doesn't have (prismarine, sponge) are in Creative only.
 * Fire burns and spreads in new worlds. In older ones that is off until you tick it in Host Options.
-* Two chests side by side do not join.
 * Textures the source lacked come from Minecraft: Java Edition 1.12.2, copied by
   `tools_import_textures.py <1.12.2.jar> ../../data/images` and `tools_import_content.py <1.12.2.jar> ../..`. The button prompts are drawn by that script. `tools_import_models.py <1.12.2.jar> ../../src/client/renderer/JavaModels.h` brings the models of repeaters, levers and the like, and `tools_import_icons.py <1.12.2.jar> ../..` draws the inventory pictures of blocks from Java's own models.
 * The sounds come from the same game's `assets` folder: `tools_import_sounds.py` packs them for the console into `data/sound`.

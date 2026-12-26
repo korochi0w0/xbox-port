@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "Level.h"
+#include "levelgen/BigStructures.h"
 #include "biome/Biome.h"
 #include "material/Material.h"
 #include "../entity/EntityTypes.h"
@@ -48,6 +49,7 @@ int MobSpawner::tick(Level* level, bool spawnEnemies, bool spawnFriendlies) {
 		}
 
 	} else {
+		BigStructures::guard(level);
 		// Only spawn mobs, check around one player per tick (@todo: optimize the "count instances of"?)
 		static unsigned int _pid = 0;
 		if (++_pid >= level->players.size()) _pid = 0;

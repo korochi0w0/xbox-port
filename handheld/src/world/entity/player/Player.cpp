@@ -599,7 +599,7 @@ void Player::aiStep() {
 
 /*private*/
 void Player::touch(Entity* entity) {
-    entity->playerTouch(this);
+    if (!level->guest) entity->playerTouch(this); // for a guest the host does it
 }
 
 int Player::getScore() {

@@ -28,10 +28,13 @@ public:
 	bool mayPlace(Level* level, int x, int y, int z, unsigned char face);
 	void setPlacedBy(Level* level, int x, int y, int z, Mob* by);
 
+	void updateShape(LevelSource* level, int x, int y, int z);
+	void updateDefaultShape();
+	/// Where the other half of a joined chest is: a facing, or -1
+	static int partner(LevelSource* level, int x, int y, int z);
+
 	void onPlace(Level* level, int x, int y, int z);
 	void onRemove(Level* level, int x, int y, int z);
-
-    void recalcLockDir(Level* level, int x, int y, int z);
 
     int getTexture(LevelSource* level, int x, int y, int z, int face);
     int getTexture(int face);
@@ -43,7 +46,7 @@ public:
     TileEntity* newTileEntity();
 
 private:
-	bool isFullChest(Level* level, int x, int y, int z);
+	void join(Level* level, int x, int y, int z);
 
 	Random random;
 };

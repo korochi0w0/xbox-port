@@ -1,4 +1,5 @@
 #include "Level.h"
+#include "../../network/LinkPlay.h"
 #include "MapStore.h"
 #include "LevelListener.h"
 #include "tile/entity/TileEntity.h"
@@ -45,6 +46,8 @@ void setWorldChunks(int chunks) {
 Level::Level(LevelStorage* levelStorage, const std::string& levelName, const LevelSettings& settings, int generatorVersion, Dimension* fixedDimension /* = NULL */)
 :	levelStorage(levelStorage),
 	isClientSide(false),
+	guest(false),
+	linked(false),
 	isFindingSpawn(false),
 	noNeighborUpdate(false),
 	skyDarken(0),
@@ -259,10 +262,10 @@ void Level::tick() {
 		}
 	}
 	TIMER_POP_PUSH("tickPending");
-	tickPendingTicks(false);
+	if (!guest) tickPendingTicks(false);
 
 	TIMER_POP_PUSH("tickTiles");
-    tickTiles();
+    if (!guest) tickTiles();
 
 	TIMER_POP_PUSH("sendEntityData");
 	for (unsigned int i = 0; i < entities.size(); ++i) {
@@ -751,7 +754,7 @@ void Level::updateNeighborsAt(int x, int y, int z, int tile) {
 }
 
 /*private*/ void Level::neighborChanged(int x, int y, int z, int type) {
-    if (noNeighborUpdate || isClientSide) return;
+    if (noNeighborUpdate || isClientSide || guest) return;
     Tile* tile = Tile::tiles[getTile(x, y, z)];
     if (tile != NULL) tile->neighborChanged(this, x, y, z, type);
 }
@@ -996,24 +999,28 @@ HitResult Level::clip(const Vec3& A, const Vec3& b, bool liquid /*= false*/, boo
 }
 
 void Level::playSound(Entity* entity, const std::string& name, float volume, float pitch) {
+    if (linked && !Link::sound(this, name, entity->x, entity->y - entity->heightOffset, entity->z, volume, pitch)) return;
     for (unsigned int i = 0; i < _listeners.size(); i++) {
         _listeners[i]->playSound(name, entity->x, entity->y - entity->heightOffset, entity->z, volume, pitch);
     }
 }
 
 void Level::playSound(float x, float y, float z, const std::string& name, float volume, float pitch) {
+    if (linked && !Link::sound(this, name, x, y, z, volume, pitch)) return;
     for (unsigned int i = 0; i < _listeners.size(); i++) {
         _listeners[i]->playSound(name, x, y, z, volume, pitch);
     }
 }
 
 void Level::levelEvent(Player* source, int type, int x, int y, int z, int data) {
+    if (linked) Link::levelEvent(this, type, x, y, z, data);
     for (unsigned int i = 0; i < _listeners.size(); i++) {
         _listeners[i]->levelEvent(source, type, x, y, z, data);
     }
 }
 
 void Level::tileEvent(int x, int y, int z, int b0, int b1) {
+	if (linked) Link::tileEvent(this, x, y, z, b0, b1);
 	int t = getTile(x, y, z);
 	if (t > 0) Tile::tiles[t]->triggerEvent(this, x, y, z, b0, b1);
 
@@ -1052,6 +1059,7 @@ void Level::addParticle(ParticleType::Id id, float x, float y, float z, float xd
 }
 
 bool Level::addEntity(Entity* e) {
+	if (guest && Link::made(e)) return true;
 	Entity* prev = getEntity(e->entityId);
 	if (prev)
 		removeEntity(prev);
@@ -1372,6 +1380,7 @@ float Level::getStarBrightness(float a) {
 }
 
 void Level::addToTickNextTick(int x, int y, int z, int tileId, int tickDelay) {
+	if (guest) return;
 	TickNextTickData td(x, y, z, tileId);
     int r = 8;
     if (instaTick) {
@@ -1585,7 +1594,7 @@ void Level::tick(Entity* e, bool actual) {
     e->xRotO = e->xRot;
 
 #ifdef XBOX
-	if (actual && e->inChunk && !players.empty()) {
+	if (actual && e->inChunk && !players.empty() && !guest) {
 		float nearest = 1e9f;
 		for (unsigned i = 0; i < players.size(); ++i) {
 			const float dx = players[i]->x - e->x, dz = players[i]->z - e->z;
@@ -1595,7 +1604,10 @@ void Level::tick(Entity* e, bool actual) {
 	}
 #endif
     if (actual && e->inChunk) {
+		const bool watched = isClientSide;
+		if (guest && Link::mine(e)) isClientSide = false; // his own console plays him
         e->tick();
+		isClientSide = watched;
     }
 
 	TIMER_PUSH("chunkCheck");
@@ -1737,7 +1749,8 @@ void Level::explode(Entity* source, float x, float y, float z, float r) {
 
 /* in java, this returns an Explosion */
 void Level::explode(Entity* source, float x, float y, float z, float r, bool fire) {
-	if (!isClientSide) {
+	if (linked) Link::boom(this, x, y, z, r, fire);
+	if (!isClientSide && !guest) {
 		Explosion explosion(this, source, x, y, z, r);
 		explosion.fire = fire;
 		explosion.explode();
@@ -2146,6 +2159,7 @@ bool Level::mayInteract(Player* player, int xt, int yt, int zt) {
 
 void Level::broadcastEntityEvent(Entity* e, char eventId) {
 	if (isClientSide) return;
+	if (linked) Link::entityEvent(this, e, eventId);
 
 	EntityEventPacket packet(e->entityId, eventId);
 	raknetInstance->send(packet);

@@ -10,6 +10,7 @@
 #include "../LevelConstants.h"
 #include "../../entity/player/Player.h"
 #include "../../../platform/time.h"
+#include "../tile/entity/TileEntity.h"
 
 /**
  * Holds CHUNK_SLOTS x CHUNK_SLOTS chunks. A world of that size is all in memory,
@@ -28,6 +29,7 @@ public:
 		level(level_),
 		storage(storage_),
 		source(source_),
+		remote(false),
 		wait(0),
 		making(NULL),
 		tidyAt(0)
@@ -75,6 +77,19 @@ public:
 		return streaming() ? emptyChunk : fetch(x, z);
 	}
 
+	/// Another console keeps this land and sends it over: nothing is made or loaded here
+	bool remote;
+	void put(LevelChunk* c) {
+		if (!fits(c->x, c->z)) { delete c; return; }
+		if (LevelChunk* old = chunks[slotOf(c->x, c->z)]) { // what stood in the one that makes room
+			for (unsigned i = 0; i < level->entities.size(); ++i) { Entity* e = level->entities[i]; if (e->inChunk && e->xChunk == old->x && e->zChunk == old->z) e->inChunk = false; }
+			TileEntityList kept;
+			for (unsigned i = 0; i < level->tileEntities.size(); ++i) { TileEntity* t = level->tileEntities[i]; if (t->x >> 4 != old->x || t->z >> 4 != old->z) kept.push_back(t); else delete t; }
+			level->tileEntities.swap(kept);
+		}
+		clearSlot(c->x, c->z);
+		install(c, true);
+	}
 	/// Loads or makes the chunk now
 	void ensure(int x, int z) { if (fits(x, z) && !peek(x, z)) fetch(x, z); }
 
@@ -123,6 +138,7 @@ private:
 
 	/// Loads or makes a chunk, whole, now
 	LevelChunk* fetch(int x, int z) {
+		if (remote) return emptyChunk;
 		clearSlot(x, z);
 		LevelChunk* c = storage ? storage->load(level, x, z) : NULL;
 		const bool fromDisk = c != NULL;
@@ -174,7 +190,7 @@ private:
 	 * A chunk next to the player can't wait and is made whole.
 	 */
 	void stream() {
-		if (level->players.empty()) return;
+		if (level->players.empty() || remote) return;
 		Player* p = level->players[0];
 		const int xc = Mth::floor(p->x / 16), zc = Mth::floor(p->z / 16);
 		loadAround(xc, zc, 2);

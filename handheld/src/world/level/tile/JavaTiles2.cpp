@@ -316,6 +316,16 @@ public:
 	void neighborChanged(Level* level, int x, int y, int z, int) { if (level->getMaterial(x, y + 1, z)->isSolid()) level->setTile(x, y, z, Tile::dirt->id); }
 };
 
+/** Throw an ender pearl at it: BigStructures::gateway says where they stand, ThrownEnderpearl where they lead. */
+class EndGatewayTile: public Tile
+{
+public:
+	EndGatewayTile(): Tile(END_GATEWAY, 8 + 12 * 16, Material::portal) {}
+	bool isSolidRender() { return false; }
+	int getResourceCount(Random*) { return 0; }
+	void animateTick(Level* level, int x, int y, int z, Random* r) { for (int i = 0; i < 3; ++i) level->addParticle(PARTICLETYPE(portal), x + r->nextFloat(), y + r->nextFloat(), z + r->nextFloat(), (r->nextFloat() - 0.5f) * 2, (r->nextFloat() - 0.5f) * 2, (r->nextFloat() - 0.5f) * 2); }
+};
+
 class FrostedIceTile: public Tile
 {
 public:
@@ -410,6 +420,8 @@ void JavaTiles::initMore() {
 	add(new ChorusFlowerTile(), 0.4f, 0, Tile::SOUND_WOOD);
 	add(new GrassPathTile(), 0.65f, 0, Tile::SOUND_GRASS);
 	add(new FrostedIceTile(), 0.5f, 0, Tile::SOUND_GLASS);
+	add(new EndGatewayTile(), -1, 6000000, Tile::SOUND_STONE);
+	Tile::tiles[END_GATEWAY]->setLightEmission(1.0f);
 	add(new ShulkerBoxTile(), 2, 0, Tile::SOUND_STONE);
 	for (int i = 0; i < 4; ++i) add(new GlazedTile(GLAZED + i), 1.4f, 0, Tile::SOUND_STONE);
 	static const short KEEP[] = { DISPENSER, DROPPER, HOPPER, NOTE_BLOCK, JUKEBOX, COMPARATOR, OBSERVER, SPAWNER, BREWING_STAND, BEACON, SKULL, SHULKER_BOX, ENDER_CHEST };

@@ -378,7 +378,7 @@ static int sumOf(const unsigned char* p, int n) {
 }
 
 /// PackBits: n < 128: n + 1 bytes follow; n > 128: the next byte 257 - n times
-static void pack(const unsigned char* src, int n, std::vector<unsigned char>& out) {
+void packRuns(const unsigned char* src, int n, std::vector<unsigned char>& out) {
 	int i = 0;
 	while (i < n) {
 		int run = 1;
@@ -391,7 +391,7 @@ static void pack(const unsigned char* src, int n, std::vector<unsigned char>& ou
 	}
 }
 
-static bool unpack(const unsigned char* src, int n, unsigned char* out, int size) {
+bool unpackRuns(const unsigned char* src, int n, unsigned char* out, int size) {
 	int at = 0, i = 0;
 	while (i < n && at < size) {
 		const int c = src[i++];
@@ -441,12 +441,12 @@ void ExternalFileLevelStorage::write(LevelChunk* c, CompoundTag* tag)
 	static std::vector<unsigned char> packed;
 	packed.clear();
 	static unsigned char flat[CHUNK_BLOCK_COUNT];
-	c->getBlockSections().copyOut(flat); pack(flat, CHUNK_BLOCK_COUNT, packed);
-	c->data.copyOut(flat);               pack(flat, CHUNK_BLOCK_COUNT / 2, packed);
-	c->skyLight.copyOut(flat);           pack(flat, CHUNK_BLOCK_COUNT / 2, packed);
-	c->blockLight.copyOut(flat);         pack(flat, CHUNK_BLOCK_COUNT / 2, packed);
-	pack(c->updateMap, CHUNK_COLUMNS, packed);
-	pack(c->biomes, CHUNK_COLUMNS, packed);
+	c->getBlockSections().copyOut(flat); packRuns(flat, CHUNK_BLOCK_COUNT, packed);
+	c->data.copyOut(flat);               packRuns(flat, CHUNK_BLOCK_COUNT / 2, packed);
+	c->skyLight.copyOut(flat);           packRuns(flat, CHUNK_BLOCK_COUNT / 2, packed);
+	c->blockLight.copyOut(flat);         packRuns(flat, CHUNK_BLOCK_COUNT / 2, packed);
+	packRuns(c->updateMap, CHUNK_COLUMNS, packed);
+	packRuns(c->biomes, CHUNK_COLUMNS, packed);
 
 	int head[4] = { RECORD_MAGIC, c->terrainPopulated ? RECORD_POPULATED : 0, tag ? (int)tagBytes.GetNumberOfBytesUsed() : 0, (int)packed.size() };
 	head[1] |= RECORD_SUMMED | sumOf(&packed[0], packed.size());
@@ -514,7 +514,7 @@ LevelChunk* ExternalFileLevelStorage::load(Level* level, int x, int z)
 	if (packed) {
 		raw = new unsigned char[RECORD_BYTES];
 		if (head[2] < 0 || head[3] <= 0 || head[3] > size || head[2] > size || RECORD_HEAD + head[3] + head[2] > size ||
-			((head[1] & RECORD_SUMMED) && sumOf(bytes + RECORD_HEAD, head[3]) != (int)(head[1] & 0xffffff00)) || !unpack(bytes + RECORD_HEAD, head[3], raw, RECORD_BYTES)) {
+			((head[1] & RECORD_SUMMED) && sumOf(bytes + RECORD_HEAD, head[3]) != (int)(head[1] & 0xffffff00)) || !unpackRuns(bytes + RECORD_HEAD, head[3], raw, RECORD_BYTES)) {
 			LOGE("chunk %d, %d is damaged, making it again\n", x, z);
 			delete[] raw; delete[] bytes; delete stream;
 			return NULL;

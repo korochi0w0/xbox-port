@@ -320,7 +320,30 @@ bool ConsoleInventoryScreen::padEvent(int e) {
 //
 // Chest and furnace
 //
-ConsoleChestScreen::ConsoleChestScreen(ChestTileEntity* chest): chest(chest), opened(false) { menu = new ContainerMenu(chest, chest->runningId); }
+ConsoleChestScreen::ConsoleChestScreen(ChestTileEntity* c): chest(c), half(c->other()), opened(false) {
+	if (half && !c->isFirst()) std::swap(chest, half);
+	menu = new ContainerMenu(chest, chest->runningId);
+}
+
+/// Six rows and the player's own are taller than the picture allows: all of it a tenth smaller
+static int wider(int n) { return n * 10 / 9; }
+
+void ConsoleChestScreen::render(int xm, int ym, float a) {
+	if (!half) { SlotScreen::render(xm, ym, a); return; }
+	const int w = width, h = height;
+	width = wider(w); height = wider(h);
+	glPushMatrix2();
+	glScalef2(0.9f, 0.9f, 1);
+	SlotScreen::render(xm, ym, a);
+	glPopMatrix2();
+	width = w; height = h;
+}
+
+/// Somebody took one half away
+void ConsoleChestScreen::tick() {
+	if (half && chest->other() != half) { close(); return; }
+	SlotScreen::tick();
+}
 
 void ConsoleChestScreen::removed() {
 	if (opened && minecraft->level) JavaBoxes::lid(minecraft->level, chest, false);
@@ -331,6 +354,13 @@ void ConsoleChestScreen::removed() {
 void ConsoleChestScreen::init() {
 	minecraft->player->containerMenu = menu;
 	if (!opened) { opened = true; JavaBoxes::lid(minecraft->level, chest, true); }
+	if (half) {
+		left = (wider(width) - 176) / 2; topY = (wider(height) - 222) / 2 - 8;
+		list.clear();
+		for (int i = 0; i < 54; ++i) addSlot(i < 27 ? chest : half, i % 27, left + 8 + i % 9 * 18, topY + 18 + i / 9 * 18, OTHER);
+		addInventory(left + 8, topY + 140);
+		return;
+	}
 	left = (width - 176) / 2; topY = 26;
 	list.clear();
 	for (int i = 0; i < chest->shown; ++i) {
@@ -343,7 +373,13 @@ void ConsoleChestScreen::init() {
 }
 
 void ConsoleChestScreen::drawPanel() {
-	const std::string title = chest->title;
+	const std::string title = half ? "Large Chest" : chest->title;
+	if (half) {
+		image(minecraft, "gui/container/generic_54.png", (float)left, (float)topY, 0, 0, 176, 222);
+		text(minecraft, title, left + 8, topY + 6);
+		text(minecraft, "Inventory", left + 8, topY + 128);
+		return;
+	}
 	if (chest->shown < 27) {
 		// nine slots in a square, or five in a row; the player's own below
 		image(minecraft, "gui/container/dispenser.png", (float)left, (float)topY, 0, 0, 176, 71);

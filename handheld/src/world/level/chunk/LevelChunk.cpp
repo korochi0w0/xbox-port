@@ -1,4 +1,5 @@
 #include "LevelChunk.h"
+#include "../../../network/LinkPlay.h"
 #include "../LightLayer.h"
 #include "../tile/Tile.h"
 #include "../Level.h"
@@ -58,6 +59,8 @@ void LevelChunk::init()
 }
 
 /*public*/
+bool LevelChunk::quiet = false;
+
 bool LevelChunk::setTileAndData(int x, int y, int z, int tile_, int data_) {
 
     int tile = tile_ & 0xff;
@@ -70,8 +73,8 @@ bool LevelChunk::setTileAndData(int x, int y, int z, int tile_, int data_) {
     int zOffs = zt + z;
     blocks.set(x << 11 | z << 7 | y, (unsigned char) tile);
     if (old != 0) {
-		if (!level->isClientSide) {
-			Tile::tiles[old]->onRemove(level, xOffs, y, zOffs);
+		if (!level->isClientSide && !level->guest) {
+			if (!quiet || Tile::isEntityTile[old]) Tile::tiles[old]->onRemove(level, xOffs, y, zOffs);
 		} else if (old != tile && Tile::isEntityTile[old]) {
 			level->removeTileEntity(xOffs, y, zOffs);
 		}
@@ -94,12 +97,13 @@ bool LevelChunk::setTileAndData(int x, int y, int z, int tile_, int data_) {
     level->updateLight(LightLayer::Block, xOffs, y, zOffs, xOffs, y, zOffs);
     lightGaps(x, z);
 
-    if (!level->isClientSide && tile != 0) {
+    if (!level->isClientSide && !level->guest && tile != 0 && (!quiet || Tile::isEntityTile[tile])) {
         Tile::tiles[tile]->onPlace(level, xOffs, y, zOffs);
     }
 
     this->unsaved = true;
 	this->updateMap[x | (z << 4)] |= (1 << (y >> UpdateMapBitShift));
+	if (level->linked) Link::tile(level, xOffs, y, zOffs);
     return true;
 }
 
@@ -116,7 +120,8 @@ bool LevelChunk::setTile(int x, int y, int z, int tile_) {
     int zOffs = zt + z;
     blocks.set(x << 11 | z << 7 | y, (unsigned char) (tile & 0xff));
     if (old != 0) {
-        Tile::tiles[old]->onRemove(level, xOffs, y, zOffs);
+        if (!level->guest) Tile::tiles[old]->onRemove(level, xOffs, y, zOffs);
+		else if (Tile::isEntityTile[old]) level->removeTileEntity(xOffs, y, zOffs);
     }
     data.set(x, y, z, 0);
 
@@ -135,11 +140,12 @@ bool LevelChunk::setTile(int x, int y, int z, int tile_) {
     lightGaps(x, z);
 
     if (tile_ != 0) {
-        if (!level->isClientSide) Tile::tiles[tile_]->onPlace(level, xOffs, y, zOffs);
+        if (!level->isClientSide && !level->guest) Tile::tiles[tile_]->onPlace(level, xOffs, y, zOffs);
     }
 
     this->unsaved = true;
 	this->updateMap[x | (z << 4)] |= (1 << (y >> UpdateMapBitShift));
+	if (level->linked) Link::tile(level, xOffs, y, zOffs);
     return true;
 }
 
@@ -385,6 +391,7 @@ void LevelChunk::setData( int x, int y, int z, int val )
 {
 	//this->unsaved = true;
 	data.set(x, y, z, val);
+	if (level->linked) Link::tile(level, xt + x, y, zt + z);
 }
 
 int LevelChunk::getBrightness( const LightLayer& layer, int x, int y, int z )

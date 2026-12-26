@@ -1,6 +1,7 @@
 #include "RandomLevelSource.h"
 #include "Caves.h"
 #include "Structures.h"
+#include "BigStructures.h"
 #include "../tile/JavaTiles.h"
 
 #include "feature/FeatureInclude.h"
@@ -226,6 +227,15 @@ void RandomLevelSource::buildMesa(LevelChunk* chunk, unsigned char* blocks, int 
 	}
 }
 
+int RandomLevelSource::groundOf(int xc, int zc, int x, int z) {
+	xc += x >> 4; zc += z >> 4;
+	std::vector<unsigned char> blocks(LevelChunk::ChunkBlockCount);
+	prepareHeights(xc, zc, &blocks[0]);
+	int y = 127;
+	while (y > 0 && !blocks[(x & 15) << 11 | (z & 15) << 7 | y]) --y;
+	return y;
+}
+
 LevelChunk* RandomLevelSource::getChunk(int xc, int zc) {
 	return finishChunk(beginChunk(xc, zc));
 }
@@ -424,7 +434,7 @@ void RandomLevelSource::postProcess(ChunkSource* parent, int xt, int zt) {
 		ClayFeature(32).place(level, &random, x, y, z);
 	}
 
-	if (level->rule(GameRule::STRUCTURES)) Structures(level, random).place(xt, zt);
+	if (level->rule(GameRule::STRUCTURES) && !BigStructures::place(level, this, xt, zt)) Structures(level, random).place(xt, zt);
 
 	plantTrees(biome, xo, zo);
 	for (int i = 0; i < biome->bigMushrooms; ++i) {

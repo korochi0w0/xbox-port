@@ -294,6 +294,8 @@ private:
 public:
 	bool instaTick;
 	bool isClientSide;
+	bool guest;   // a copy of what another console keeps, see network/LinkPlay.h
+	bool linked;  // somebody else wants to know what changes here
 	bool isGeneratingTerrain;
 	int difficulty;
     AdventureSettings adventureSettings;

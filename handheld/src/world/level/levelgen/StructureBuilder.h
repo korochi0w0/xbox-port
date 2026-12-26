@@ -43,7 +43,6 @@ private:
 	void ruinedPortal();
 	void fortress();
 	void endTowers();
-	void endCity();
 	void endCrystal(int i);
 	Pos buildPortal(int x, int z);
 

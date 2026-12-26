@@ -82,8 +82,9 @@ void JavaBoxes::lid(Level* level, const ChestTileEntity* box, bool open) {
 	if (box->carried && box->lidY < 0) return;
 	TileEntity* te = box->carried ? level->getTileEntity(box->lidX, box->lidY, box->lidZ) : level->getTileEntity(box->x, box->y, box->z);
 	if (!te || (te->type != TileEntityType::Chest && te->type != TileEntityType::Java)) return;
-	ChestTileEntity* c = (ChestTileEntity*)te;
+	ChestTileEntity* c = (ChestTileEntity*)te; ChestTileEntity* half = c->other();
 	if (open) c->startOpen(); else c->stopOpen();
+	if (half) { if (open) half->startOpen(); else half->stopOpen(); }
 }
 
 void JavaTileEntity::spawner() {
@@ -158,7 +159,7 @@ static bool give(Level* level, ItemInstance& one, int x, int y, int z, int fromF
 			for (int i = 0; i < 3; ++i) if ((one.id == POTION || one.id == SPLASH || one.id == LINGERING) && (!box->getItem(i) || box->getItem(i)->isNull())) return box->push(one, i, i + 1);
 			return false;
 		}
-		return box->push(one);
+		return JavaBoxes::push(box, one);
 	}
 	TileEntity* te = level->getTileEntity(x, y, z);
 	if (!TileEntity::isType(te, TileEntityType::Furnace)) return false;
@@ -188,11 +189,14 @@ void JavaTileEntity::hopper() {
 	// in, from above
 	if (ChestTileEntity* box = JavaBoxes::at(level, x, y + 1, z)) {
 		JavaTileEntity* j = JavaBoxes::java(level, x, y + 1, z);
+		ChestTileEntity* halves[2] = { box, box->other() };
+		if (halves[1] && !box->isFirst()) std::swap(halves[0], halves[1]);
+		for (int h = 0; h < 2 && halves[h] && !moved; ++h)
 		for (int i = 0, n = j && j->block == BREWING_STAND ? 3 : box->shown; i < n; ++i) {
-			ItemInstance* it = box->getItem(i);
+			ItemInstance* it = halves[h]->getItem(i);
 			if (!it || it->isNull()) continue;
 			ItemInstance one(*it); one.count = 1;
-			if (push(one)) { if (--it->count <= 0) box->clearSlot(i); box->setChanged(); moved = true; break; }
+			if (push(one)) { if (--it->count <= 0) halves[h]->clearSlot(i); halves[h]->setChanged(); moved = true; break; }
 		}
 	} else if (TileEntity::isType(level->getTileEntity(x, y + 1, z), TileEntityType::Furnace)) {
 		FurnaceTileEntity* fu = (FurnaceTileEntity*)level->getTileEntity(x, y + 1, z);
@@ -234,6 +238,13 @@ void JavaTileEntity::beacon() {
 	}
 }
 
+bool JavaBoxes::push(ChestTileEntity* box, ItemInstance& item) {
+	ChestTileEntity* half = box->other();
+	if (!half) return box->push(item);
+	const bool a = (box->isFirst() ? box : half)->push(item);
+	return (item.count > 0 && (box->isFirst() ? half : box)->push(item)) || a;
+}
+
 ChestTileEntity* JavaBoxes::at(Level* level, int x, int y, int z) {
 	TileEntity* te = level->getTileEntity(x, y, z);
 	if (TileEntity::isType(te, TileEntityType::Chest)) return (ChestTileEntity*)te;
@@ -259,6 +270,8 @@ int JavaBoxes::fullness(Level* level, int x, int y, int z) {
 		return -1;
 	}
 	float sum = 0; bool any = false;
+	ChestTileEntity* box = at(level, x, y, z); Container* half = box ? box->other() : NULL;
 	for (int i = 0; i < n; ++i) { ItemInstance* it = c->getItem(i); if (it && !it->isNull()) { any = true; sum += (float)it->count / it->getMaxStackSize(); } }
+	if (half) { for (int i = 0; i < n; ++i) { ItemInstance* it = half->getItem(i); if (it && !it->isNull()) { any = true; sum += (float)it->count / it->getMaxStackSize(); } } n *= 2; }
 	return Mth::floor(sum / n * 14) + (any ? 1 : 0);
 }

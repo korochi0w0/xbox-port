@@ -1,4 +1,7 @@
 #include "client/particle/ParticleEngine.h"
+#include "network/LinkPlay.h"
+#include "network/Wire.h"
+#include "client/gamemode/GameMode.h"
 #include "world/level/levelgen/Structures.h"
 #include "world/level/biome/BiomeSource.h"
 #include "world/level/tile/entity/TileEntity.h"
@@ -84,6 +87,9 @@ static void testBeforeInput(NinecraftApp* app) {
 		else if (app->player && sscanf(line.c_str(), "tp %f %f %f", &x, &y, &z) == 3) { app->player->setPos(x, y, z); app->player->xo=app->player->xOld=x; app->player->yo=app->player->yOld=app->player->y; app->player->zo=app->player->zOld=z; app->player->xd=app->player->yd=app->player->zd=0; app->player->fallDistance=0; }
 		else if (app->player && sscanf(line.c_str(), "rot %f %f", &x, &y) == 2) { app->player->yRot = app->player->yRotO = x; app->player->xRot = app->player->xRotO = y; }
 		else if (app->player && line == "pos") printf("#pos %.2f %.2f %.2f hp %d onGround %d\n", app->player->x, app->player->y, app->player->z, app->player->health, app->player->onGround);
+		else if (sscanf(line.c_str(), "join %127s", a) == 1) Link::join(app, Wire::addressOf(a));
+		else if (sscanf(line.c_str(), "name %127s", a) == 1) app->user->name = a;
+		else if (line == "news") printf("#news '%s' games %d\n", Link::news().c_str(), (int)Link::games().size());
 		else if (line == "quit") exit(0);
 		else if (app->player == NULL && line == "mem") testGameCommand(app, "mem");
 		else if (app->level) testGameCommand(app, line.c_str());
@@ -186,6 +192,19 @@ void testGameCommand(NinecraftApp* app, const char* line) {
 	else if (!strncmp(line, "do ", 3)) { std::string said; const int n = Commands::run(l, app->player->x, app->player->bb.y0, app->player->z, line + 3, said); printf("#do %d %s\n", n, said.c_str()); }
 	else if (sscanf(line, "word %d %d %d %n", &x, &y, &z, &d) >= 3) { const char* text = line + d; if (JavaTileEntity* e = JavaBoxes::java(l, x, y, z)) e->words = ItemInstance::wordsId(text); }
 	else if (!strcmp(line, "me")) printf("#me %.2f %.2f %.2f v %.3f %.3f %.3f glide %d hp %d food %d dim %d wear %d off %d creative %d\n", app->player->x, app->player->y, app->player->z, app->player->xd, app->player->yd, app->player->zd, app->player->gliding, app->player->health, app->player->foodData.getFoodLevel(), l->dimension->id, app->player->getArmor(1) ? app->player->getArmor(1)->getAuxValue() : -1, app->player->offHand() ? app->player->offHand()->id : 0, app->player->abilities.instabuild);
+	else if (!strncmp(line, "online ", 7)) { app->options.online = line[7] == '1'; app->hostMultiplayer(); printf("#online %d\n", app->options.online); }
+	else if (!strcmp(line, "link")) { printf("#link host %d guest %d with %d, news '%s'\n", Link::hosting(), Link::isGuest(), Link::guests(), Link::news().c_str()); for (unsigned i = 0; i < l->players.size(); ++i) { Player* q = l->players[i]; const ItemInstance* h = q->inventory->getSelected(); printf("#player %s id %d at %.2f %.2f %.2f hp %d holds %d rides %d sleeps %d\n", q->name.c_str(), q->entityId, q->x, q->bb.y0, q->z, q->health, h && !h->isNull() ? h->id : 0, q->vehicleId, q->isSleeping()); } }
+	else if (sscanf(line, "gm dig %d %d %d", &x, &y, &z) == 3) printf("#dig %d\n", app->gameMode->destroyBlock(x, y, z, 1));
+	else if (sscanf(line, "gm on %d %d %d %d", &x, &y, &z, &d) == 4) printf("#on %d\n", app->gameMode->useItemOn(app->player, l, app->player->inventory->getSelected(), x, y, z, d, Vec3(x + 0.5f, y + 0.7f, z + 0.5f)));
+	else if (!strcmp(line, "gm air")) { app->player->aimDirection = app->player->getViewVector(1); app->gameMode->useItem(app->player, l, app->player->inventory->getSelected()); }
+	else if (!strcmp(line, "gm let")) { app->player->aimDirection = app->player->getViewVector(1); app->gameMode->releaseUsingItem(app->player); }
+	else if (sscanf(line, "gm hit %d", &id) == 1 || sscanf(line, "gm touch %d", &aux) == 1) { if (aux) id = aux; Entity* best = NULL; for (unsigned i = 0; i < l->entities.size(); ++i) { Entity* e = l->entities[i]; if (e != app->player && (id == -1 ? e->isPlayer() : e->isEntityType(id)) && (!best || e->distanceToSqr(app->player) < best->distanceToSqr(app->player))) best = e; }
+		if (best) { if (aux) printf("#touch %d\n", app->gameMode->interact(app->player, best)); else app->gameMode->attack(app->player, best); printf("#it is %d at %.1f %.1f %.1f hp %d\n", best->entityId, best->x, best->y, best->z, best->isMob() ? ((Mob*)best)->health : 0); } else printf("#none\n"); }
+	else if (sscanf(line, "who %d", &id) == 1) for (unsigned i = 0; i < l->entities.size(); ++i) { Entity* e = l->entities[i]; if (e->isEntityType(id) && e->distanceToSqr(app->player) < 900) printf("#who %d at %.2f %.2f %.2f hp %d hurt %d fire %d\n", e->entityId, e->x, e->y, e->z, e->isMob() ? ((Mob*)e)->health : 0, e->isMob() ? ((Mob*)e)->hurtTime : 0, e->onFire); }
+	else if (!strncmp(line, "echo ", 5)) printf("# --- %s\n", line + 5);
+	else if (!strcmp(line, "respawn")) app->player->respawn();
+	else if (!strcmp(line, "leave")) app->leaveGame();
+	else if (!strcmp(line, "bag")) { printf("#bag"); for (int i = 9; i < 45; ++i) { ItemInstance* it = app->player->inventory->getItem(i); if (it && !it->isNull()) printf(" %d=%d:%dx%d", i, it->id, it->getAuxValue(), it->count); } printf("\n"); }
 	else if (!strcmp(line, "hush")) Tutorial::off = true;
 	else if (!strcmp(line, "gui anvil")) { l->setTile((int)app->player->x, (int)app->player->y - 2, (int)app->player->z, 145); app->setScreen(new ConsoleAnvilScreen((int)app->player->x, (int)app->player->y - 2, (int)app->player->z)); }
 	else if (!strcmp(line, "gui creative")) app->setScreen(new ConsoleCreativeScreen());
@@ -322,7 +341,8 @@ void testGameCommand(NinecraftApp* app, const char* line) {
 	else if (sscanf(line, "food %d", &x) == 1) app->player->foodData.setFoodLevel(x);
 	else if (!strcmp(line, "stat")) printf("#stat hp %d food %d sat %.1f sprint %d screen %d\n", app->player->health, app->player->foodData.getFoodLevel(), app->player->foodData.getSaturation(), app->player->sprinting, app->screen != NULL);
 	else if (sscanf(line, "photo %d", &x) == 1) app->options.hideGui = x != 0;
-	else if (!strcmp(line, "chests")) { printf("#rules %x\n", [l] { int r = 0; for (int i = 0; i < 16; ++i) r |= l->rule(i) << i; return r; }()); for (unsigned i = 0; i < l->tileEntities.size(); ++i) if (l->tileEntities[i]->type == TileEntityType::Chest) printf("#chest at %d %d %d, spawn %d %d %d\n", l->tileEntities[i]->x, l->tileEntities[i]->y, l->tileEntities[i]->z, l->getLevelData()->getXSpawn(), l->getLevelData()->getYSpawn(), l->getLevelData()->getZSpawn()); const Uint32 t0 = SDL_GetTicks(); const int v0 = BiomeSource::variety(77, 0); printf("#variety %d %d %d in %u ms\n", v0, BiomeSource::variety(77, 1), BiomeSource::variety(77, 2), SDL_GetTicks() - t0); }
+	else if (!strcmp(line, "chests")) { printf("#rules %x\n", [l] { int r = 0; for (int i = 0; i < 16; ++i) r |= l->rule(i) << i; return r; }()); for (unsigned i = 0; i < l->tileEntities.size(); ++i) if (l->tileEntities[i]->type == TileEntityType::Chest) printf("#chest %p %d at %d %d %d, spawn %d %d %d\n", l->tileEntities[i], l->tileEntities[i]->isRemoved(), l->tileEntities[i]->x, l->tileEntities[i]->y, l->tileEntities[i]->z, l->getLevelData()->getXSpawn(), l->getLevelData()->getYSpawn(), l->getLevelData()->getZSpawn()); const Uint32 t0 = SDL_GetTicks(); const int v0 = BiomeSource::variety(77, 0); printf("#variety %d %d %d in %u ms\n", v0, BiomeSource::variety(77, 1), BiomeSource::variety(77, 2), SDL_GetTicks() - t0); }
+	else if (!strncmp(line, "worth ", 6)) for (int k = 0; k < 3; ++k) for (int i = 0; i < 12; ++i) { int w = 0; const int v = BiomeSource::variety(atoi(line + 6) + i * 7919, k, &w); printf("%s%d/%02d%s", i ? " " : "#worth ", v, w, i == 11 ? "\n" : ""); }
 	else if (!strcmp(line, "clock")) printf("#clock %ld day %ld tod %.3f dark %d rain %.2f thunder %.2f\n", l->getTime(), l->getLevelData()->getDayTime(), l->getTimeOfDay(1), l->skyDarken, l->weather.raining() ? 1.f : 0.f, 0.f);
 	else if (sscanf(line, "time %d", &x) == 1) l->setTime(x);
 	else if (sscanf(line, "hp %d", &x) == 1) app->player->health = x;

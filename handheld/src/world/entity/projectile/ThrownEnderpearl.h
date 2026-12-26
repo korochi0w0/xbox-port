@@ -6,6 +6,8 @@
 #include "../../level/Level.h"
 #include "../../phys/HitResult.h"
 #include "../../item/JavaItems.h"
+#include "../../level/tile/JavaTiles.h"
+#include "../../level/levelgen/BigStructures.h"
 
 /** Lands, and brings the thrower along for 5 damage. */
 class ThrownEnderpearl: public Throwable
@@ -22,7 +24,8 @@ public:
 			level->addParticle(PARTICLETYPE(portal), x, y + level->random.nextFloat() * 2, z, level->random.nextGaussian(), 0, level->random.nextGaussian());
 		if (level->isClientSide || removed) return;
 		Entity* owner = level->getEntity(ownerId);
-		if (owner && owner->isAlive()) {
+		if (owner && owner->isAlive() && res.type == TILE && level->getTile(res.x, res.y, res.z) == JavaId::END_GATEWAY) BigStructures::through(level, res.x, res.z, owner);
+		else if (owner && owner->isAlive()) {
 			// step back out of the surface that was hit
 			owner->moveTo(x - xd * 0.5f, y + 0.1f, z - zd * 0.5f, owner->yRot, owner->xRot);
 			owner->fallDistance = 0;

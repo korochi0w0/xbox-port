@@ -1,6 +1,7 @@
 #include "ChestTileEntity.h"
 #include "../ChestTile.h"
 #include "../../Level.h"
+#include "../../../Facing.h"
 #include "../../../entity/player/Player.h"
 #include "../../../../nbt/NbtIo.h"
 
@@ -10,8 +11,7 @@ ChestTileEntity::ChestTileEntity()
 	tickInterval(0),
 	openCount(0),
 	openness(0), oOpenness(0),
-	hasCheckedNeighbors(false),
-	n(NULL), s(NULL), w(NULL), e(NULL), title("Chest"), shown(27), carried(false), lidX(0), lidY(-1), lidZ(0)
+	title("Chest"), shown(27), carried(false), lidX(0), lidY(-1), lidZ(0)
 {
 	rendererId = TR_CHEST_RENDERER;
 }
@@ -145,48 +145,24 @@ bool ChestTileEntity::push(ItemInstance& item, int first, int last) {
 	return item.count != before;
 }
 
-void ChestTileEntity::clearCache()
+ChestTileEntity* ChestTileEntity::other() const
 {
-	super::clearCache();
-	hasCheckedNeighbors = false;
+	if (carried || !level || type != TileEntityType::Chest) return NULL;
+	const int f = ChestTile::partner(level, x, y, z);
+	if (f < 0) return NULL;
+	TileEntity* te = level->getTileEntity(x + Facing::STEP_X[f], y, z + Facing::STEP_Z[f]);
+	return TileEntity::isType(te, TileEntityType::Chest) ? (ChestTileEntity*)te : NULL;
 }
 
-void ChestTileEntity::checkNeighbors()
+bool ChestTileEntity::isFirst() const
 {
-	if (hasCheckedNeighbors)
-		return;
-
-	hasCheckedNeighbors = true;
-	n = NULL;
-	e = NULL;
-	w = NULL;
-	s = NULL;
-
-	//        if (getTile() != NULL) {
-	if (level->getTile(x - 1, y, z) == Tile::chest->id) {
-		w = (ChestTileEntity*) level->getTileEntity(x - 1, y, z);
-	}
-	if (level->getTile(x + 1, y, z) == Tile::chest->id) {
-		e = (ChestTileEntity*) level->getTileEntity(x + 1, y, z);
-	}
-	if (level->getTile(x, y, z - 1) == Tile::chest->id) {
-		n = (ChestTileEntity*) level->getTileEntity(x, y, z - 1);
-	}
-	if (level->getTile(x, y, z + 1) == Tile::chest->id) {
-		s = (ChestTileEntity*) level->getTileEntity(x, y, z + 1);
-	}
-
-	if (n != NULL) n->clearCache();
-	if (s != NULL) s->clearCache();
-	if (e != NULL) e->clearCache();
-	if (w != NULL) w->clearCache();
-	//        }
+	const int f = level ? ChestTile::partner(level, x, y, z) : -1;
+	return f != Facing::NORTH && f != Facing::WEST;
 }
 
 void ChestTileEntity::tick()
 {
 	super::tick();
-	checkNeighbors();
 
 	if (++tickInterval >= 4 * SharedConstants::TicksPerSecond) {
 		level->tileEvent(x, y, z, ChestTile::EVENT_SET_OPEN_COUNT, openCount);
@@ -194,39 +170,15 @@ void ChestTileEntity::tick()
 	}
 
 	oOpenness = openness;
+	if (openCount > 0 ? openness >= 1 : openness <= 0) return;
 
-	float speed = 0.10f;
-	if (openCount > 0 && openness == 0) {
-		if (n == NULL && w == NULL) {
-			float xc = x + 0.5f;
-			float zc = z + 0.5f;
-			if (s != NULL) zc += 0.5f;
-			if (e != NULL) xc += 0.5f;
-
-			level->playSound(xc, y + 0.5f, zc, "random.chestopen", 0.5f, level->random.nextFloat() * 0.1f + 0.9f);
-		}
-	}
-	if ((openCount == 0 && openness > 0) || (openCount > 0 && openness < 1)) {
-		float oldOpen = openness;
-		if (openCount > 0) openness += speed;
-		else openness -= speed;
-		if (openness > 1) {
-			openness = 1;
-		}
-		float lim = 0.5f;
-		if (openness < lim && oldOpen >= lim) {
-			if (n == NULL && w == NULL) {
-				float xc = x + 0.5f;
-				float zc = z + 0.5f;
-				if (s != NULL) zc += 0.5f;
-				if (e != NULL) xc += 0.5f;
-
-				level->playSound(xc, y + 0.5f, zc, "random.chestclosed", 0.5f, level->random.nextFloat() * 0.1f + 0.9f);
-			}
-		}
-		if (openness < 0) {
-			openness = 0;
-		}
+	const float was = openness;
+	openness = Mth::clamp(openness + (openCount > 0 ? 0.1f : -0.1f), 0.0f, 1.0f);
+	const bool opens = openCount > 0 && was == 0, closes = openness < 0.5f && was >= 0.5f;
+	if ((opens || closes) && isFirst()) {
+		const ChestTileEntity* half = other(); // one sound, from the middle
+		const float xc = half ? (x + half->x) * 0.5f : x, zc = half ? (z + half->z) * 0.5f : z;
+		level->playSound(xc + 0.5f, y + 0.5f, zc + 0.5f, opens ? "random.chestopen" : "random.chestclosed", 0.5f, level->random.nextFloat() * 0.1f + 0.9f);
 	}
 }
 
@@ -247,11 +199,4 @@ void ChestTileEntity::stopOpen()
 {
 	openCount--;
 	level->tileEvent(x, y, z, ChestTile::EVENT_SET_OPEN_COUNT, openCount);
-}
-
-void ChestTileEntity::setRemoved()
-{
-	clearCache();
-	checkNeighbors();
-	super::setRemoved();
 }

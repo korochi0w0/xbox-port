@@ -1,4 +1,5 @@
 #include "Commands.h"
+#include "levelgen/BigStructures.h"
 #include "Level.h"
 #include "storage/LevelStorage.h"
 #include "tile/Tile.h"
@@ -175,6 +176,15 @@ int Commands::run(Level* level, float x, float y, float z, const std::string& li
 		if (a < 1 || a >= MobEffect::COUNT) { said = "No such effect: " + ARG(1); return 0; }
 		int sec = 30; b = 0; number(ARG(2), sec); number(ARG(3), b);
 		p->addEffect(a, sec * 20, b + 1); return 1;
+	}
+	if (cmd == "locate") {
+		const std::string what = plain(ARG(1)); int lx, lz; char s[64];
+		const int kind = what == "monument" ? 0 : what == "mansion" ? 1 : -1;
+		float best = 1e9f; int bx = 0, bz = 0;
+		for (int i = 0; kind >= 0 && BigStructures::find(level, kind, i, lx, lz); ++i) { const float d = (lx - x) * (lx - x) + (lz - z) * (lz - z); if (d < best) { best = d; bx = lx; bz = lz; } }
+		if (best == 1e9f) { said = "Unable to locate any " + ARG(1) + " feature"; return 0; }
+		sprintf(s, "Located %s at %d ~ %d", ARG(1).c_str(), bx, bz); said = s;
+		return 1;
 	}
 	if (cmd == "playsound") { level->playSound(p, ARG(1), 1, 1); return 1; }
 	if (cmd == "spawnpoint") { p->setRespawnPosition(Pos(Mth::floor(place(ARG(1), x)), Mth::floor(place(ARG(2), y)), Mth::floor(place(ARG(3), z)))); return 1; }

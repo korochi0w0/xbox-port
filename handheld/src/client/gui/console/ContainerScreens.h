@@ -78,11 +78,14 @@ class ConsoleChestScreen: public SlotScreen
 {
 public:
 	ConsoleChestScreen(ChestTileEntity* chest);
+	void render(int xm, int ym, float a);
+	void tick();
 	void init();
 	void removed();
 protected:
 	void drawPanel();
 	ChestTileEntity* chest;
+	ChestTileEntity* half; // of a joined one, the second
 	bool opened;
 };
 

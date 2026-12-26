@@ -44,6 +44,8 @@ private:
 namespace JavaBoxes {
 	/// The slots of whatever stands there (chests, dispensers, hoppers, shulker boxes), or NULL
 	ChestTileEntity* at(Level* level, int x, int y, int z);
+	/// Puts in what fits, into both halves of a joined chest
+	bool push(ChestTileEntity* box, ItemInstance& item);
 	JavaTileEntity* java(Level* level, int x, int y, int z);
 	/// Opens (or closes) the lid of the chest or box there, or of the ender chest these things are seen through
 	void lid(Level* level, const ChestTileEntity* box, bool open);

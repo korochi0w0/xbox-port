@@ -81,6 +81,8 @@ public:
 	static const int BUILT_END = 4;
 	static const int DRAGON_DEAD = 8;
 	static const int BUILT_END_CITY = 1 << 16;
+	static const int BIG_STRUCTURES = 1 << 17; // made since there were monuments and mansions: every chunk knows of them
+	static const int BUILT_END_ISLES = 1 << 18;
 	void		clearFlag(int flag) { worldFlags &= ~flag; }
 	bool		hasFlag(int flag) const { return (worldFlags & flag) != 0; }
 	void		setFlag(int flag) { worldFlags |= flag; }
@@ -92,6 +94,7 @@ public:
 	void		setWorldChunks(int n) { worldChunks = n; }
 	void		setSpawnMobs(bool doSpawn);
 	bool		rule(int r) const { return (rules >> r & 1) != 0; }
+	int			getRules() const { return rules; }
 	void		setRule(int r, bool on) { rules = on ? rules | 1 << r : rules & ~(1 << r); }
 	/// 0 small, 1 medium, 2 large
 	int			getBiomeScale() const { return rules >> GameRule::BIOME_SCALE & 3; }

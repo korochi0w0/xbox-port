@@ -33,7 +33,7 @@ LevelData::LevelData( const LevelSettings& settings, const std::string& levelNam
 	lastPlayed(0),
 	time(0),
 	dimension(Dimension::NORMAL),
-	worldFlags(0),
+	worldFlags(BIG_STRUCTURES),
 	worldChunks(16),
 	rules(settings.getRules()),
 	dayOffset(0),

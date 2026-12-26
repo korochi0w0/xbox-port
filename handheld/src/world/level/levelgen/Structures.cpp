@@ -167,7 +167,7 @@ void Structures::mine(int xt, int zt) {
 				} else {
 					if (random.nextInt(3) && !(i > 6 && i < 10 && way)) set(mx, y, mz, RAIL, way ? 0 : 1);
 					for (int s = -1; s <= 1; s += 2) if (random.nextInt(spiders ? 3 : 20) == 0) set(way ? mx + s : mx, y + 2, way ? mz : mz + s, WEB);
-					if (random.nextInt(50) == 0) chestCart(way ? mx + 1 : mx, y, way ? mz : mz + 1, !way);
+					if (random.nextInt(200) == 0) chestCart(way ? mx + 1 : mx, y, way ? mz : mz + 1, !way);
 				}
 			}
 		}

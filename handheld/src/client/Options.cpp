@@ -46,6 +46,7 @@ void Options::initDefaultValues() {
 	viewDistance = 2;
 	bobView = true;
 	showFps = true;
+	online = false;
 	anaglyph3d = false;
 	limitFramerate = false;
 	fancyGraphics = true;//false;
@@ -260,6 +261,7 @@ void Options::update()
 		if (key == "ctrl_southpaw") readBool(value, padSouthpaw);
 		if (key == "gfx_viewbobbing") readBool(value, bobView);
 		if (key == "gfx_showfps") readBool(value, showFps);
+		if (key == "mp_online") readBool(value, online);
 #endif
 		if (key == OptionStrings::Graphics_LowQuality) {
 			bool isLow;
@@ -341,6 +343,7 @@ void Options::save()
 	addOptionToSaveOutput(stringVec, "audio_music", music);
 	addOptionToSaveOutput(stringVec, "gfx_viewbobbing", bobView);
 	addOptionToSaveOutput(stringVec, "gfx_showfps", showFps);
+	addOptionToSaveOutput(stringVec, "mp_online", online);
 	{
 		std::string keys(16, '-');
 		for (int k = 0; k < 16; ++k) if (padKeys[k] >= 0) keys[k] = 'A' + padKeys[k];

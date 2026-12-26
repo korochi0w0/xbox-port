@@ -185,7 +185,7 @@ const char* JavaMob::getAmbientSound() {
 }
 
 bool JavaMob::removeWhenFarAway() {
-	return is(K::HOSTILE) ? kind.id != M::Wither && kind.id != M::Shulker && kind.id != M::ElderGuardian && !passive : kind.id == M::Bat || kind.id == M::Squid;
+	return is(K::HOSTILE) ? kind.id != M::Wither && kind.id != M::Shulker && kind.id != M::ElderGuardian && kind.id != M::Evoker && kind.id != M::Vindicator && !passive : kind.id == M::Bat || kind.id == M::Squid;
 }
 
 float JavaMob::getWalkTargetValue(int x, int y, int z) {
@@ -445,6 +445,14 @@ void JavaMob::tick() {
 	} else if (kind.id == M::PolarBear) {
 		rear += ((attackTargetId && attackTime > 10 ? 1.0f : 0.0f) - rear) * 0.2f;
 	} else if (kind.id == M::Guardian || kind.id == M::ElderGuardian) {
+		if (kind.id == M::ElderGuardian && !level->isClientSide && (tickCount + entityId) % 1200 == 0)
+			for (unsigned i = 0; i < level->players.size(); ++i) { // nobody digs through a monument while one of these is about
+				Player* p = level->players[i];
+				if (p->abilities.invulnerable || distanceToSqr(p) > 2500) continue;
+				if (p->effect(MobEffect::FATIGUE) >= 3 && p->effectTicks(MobEffect::FATIGUE) > 1200) continue;
+				p->addEffect(MobEffect::FATIGUE, 6000, 3);
+				level->playSound(p, "entity.elder_guardian.curse", 1, 1);
+			}
 		tailSpeed += ((attackTargetId ? 0.35f : 0.15f) - tailSpeed) * 0.1f;
 		tailTime += tailSpeed;
 		graze += ((xd * xd + zd * zd < 0.003f ? 1.0f : 0.0f) - graze) * 0.1f;
@@ -552,7 +560,6 @@ void JavaMob::shoot(Entity* t) {
 			if (beam < 80) return;
 			beam = 0; attackTime = 40;
 			t->hurt(this, kind.damage + (level->difficulty == Difficulty::HARD ? 2 : 0));
-			if (kind.id == M::ElderGuardian && t->isMob()) ((Mob*)t)->addEffect(MobEffect::FATIGUE, 6000, 3);
 			return;
 		}
 		default: break;
