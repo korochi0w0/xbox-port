@@ -93,7 +93,7 @@ make NXDK_DIR=/path/to/nxdk
 | --- | --- |
 | 🟩 Tested | Each part in a PC build of the same code. The console build in a stand-in for the Xbox |
 | 🟨 Not yet | Build 17 in xemu or on a real Xbox, and its frame rate |
-| 🟥 Missing | Internet play, split screen, endless outer End islands |
+| 🟥 Missing | Multiplayer of any kind, endless outer End islands |
 
 **All the details** are in [the full notes](handheld/project/xbox/README.md): every feature, known gaps, speed and memory.
 
