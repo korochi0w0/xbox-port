@@ -65,10 +65,10 @@ void StructureBuilder::buildMissing(Level* level) {
 
 	const bool neighbours = level->noNeighborUpdate;
 	level->noNeighborUpdate = true;
-	if (city) { BigStructures::endCities(level); BigStructures::gateway(level, data->hasFlag(LevelData::DRAGON_DEAD)); }
+	if (city) { if (LEVEL_WIDTH <= 256) BigStructures::endCities(level); BigStructures::gateway(level, data->hasFlag(LevelData::DRAGON_DEAD)); }
 	if (built) { }
 	else if (dim == Dimension::NETHER) {
-		if (data->rule(GameRule::STRUCTURES)) StructureBuilder(level, 0x46F7).fortress();
+		if (data->rule(GameRule::STRUCTURES) && LEVEL_WIDTH <= 256) StructureBuilder(level, 0x46F7).fortress(); // a bigger one makes them with its chunks
 	}
 	else if (dim == Dimension::END)
 		StructureBuilder(level, 0x7031).endTowers();
@@ -290,7 +290,7 @@ void StructureBuilder::fortress() {
 // The End
 //
 void StructureBuilder::endCrystal(int i) {
-	const int C = EndDimension::CENTER, top = 74 + (i * 3) % 8 * 3;
+	const int C = EndDimension::center(), top = 74 + (i * 3) % 8 * 3;
 	const float a = Mth::TWO_PI * i / 8, x = C + (int)(Mth::cos(a) * 42) + 0.5f, z = C + (int)(Mth::sin(a) * 42) + 0.5f;
 	EntityList near;
 	if (level->getEntitiesOfType(EntityTypes::IdEnderCrystal, AABB(x - 2, top - 2.0f, z - 2, x + 2, top + 4.0f, z + 2), near)) return;
@@ -300,7 +300,7 @@ void StructureBuilder::endCrystal(int i) {
 }
 
 void StructureBuilder::endTowers() {
-	const int C = EndDimension::CENTER;
+	const int C = EndDimension::center();
 	for (int i = 0; i < 8; ++i) {
 		const float a = Mth::TWO_PI * i / 8;
 		const int tx = C + (int)(Mth::cos(a) * 42), tz = C + (int)(Mth::sin(a) * 42);
@@ -322,14 +322,14 @@ void StructureBuilder::endTowers() {
 }
 
 static int exitPortalY(Level* level) {
-	const int C = EndDimension::CENTER;
+	const int C = EndDimension::center();
 	int y = 100;
 	while (y > 20 && level->getTile(C + 4, y, C + 4) != Tile::whiteStone->id) --y;
 	return y;
 }
 
 void StructureBuilder::buildExitPortal(Level* level, bool open) {
-	const int C = EndDimension::CENTER, y = exitPortalY(level) + 1;
+	const int C = EndDimension::center(), y = exitPortalY(level) + 1;
 	const bool quiet = level->noNeighborUpdate;
 	level->noNeighborUpdate = true;
 	for (int x = -4; x <= 4; ++x)
@@ -356,7 +356,7 @@ void StructureBuilder::openExitPortal(Level* level) {
 
 void StructureBuilder::callDragon(Level* level) {
 	if (!level->getLevelData()->hasFlag(LevelData::DRAGON_DEAD)) return;
-	const int C = EndDimension::CENTER, y = exitPortalY(level) + 1;
+	const int C = EndDimension::center(), y = exitPortalY(level) + 1;
 	static const int AT[4][2] = { { 3, 0 }, { -3, 0 }, { 0, 3 }, { 0, -3 } };
 	Entity* four[4];
 	for (int i = 0; i < 4; ++i) {
@@ -426,12 +426,12 @@ void StructureBuilder::arrive(Level* level, Entity* e, int from) {
 	level->noNeighborUpdate = true;
 	StructureBuilder b(level, 0);
 	if (level->dimension->id == Dimension::END) {
-		const int x = EndDimension::ARRIVE_X, y = EndDimension::ARRIVE_Y, z = EndDimension::ARRIVE_Z;
+		const int x = EndDimension::arriveX(), y = EndDimension::ARRIVE_Y, z = EndDimension::arriveZ();
 		b.box(x - 2, y, z - 2, x + 2, y + 3, z + 2, 0);
 		b.box(x - 2, y - 1, z - 2, x + 2, y - 1, z + 2, Tile::obsidian->id);
 		// a causeway to the island, then steps cut up through it to the surface
 		int floor = y - 1;
-		for (int cx = x - 3; cx > EndDimension::CENTER + 12; --cx) {
+		for (int cx = x - 3; cx > EndDimension::center() + 12; --cx) {
 			int top = 110;
 			while (top > 0 && level->getTile(cx, top, z) != Tile::whiteStone->id) --top;
 			if (top == floor) break; // already on the surface, or built last time

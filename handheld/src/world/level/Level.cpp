@@ -1,5 +1,4 @@
 #include "Level.h"
-#include "../../network/LinkPlay.h"
 #include "MapStore.h"
 #include "LevelListener.h"
 #include "tile/entity/TileEntity.h"
@@ -46,8 +45,6 @@ void setWorldChunks(int chunks) {
 Level::Level(LevelStorage* levelStorage, const std::string& levelName, const LevelSettings& settings, int generatorVersion, Dimension* fixedDimension /* = NULL */)
 :	levelStorage(levelStorage),
 	isClientSide(false),
-	guest(false),
-	linked(false),
 	isFindingSpawn(false),
 	noNeighborUpdate(false),
 	skyDarken(0),
@@ -55,6 +52,8 @@ Level::Level(LevelStorage* levelStorage, const std::string& levelName, const Lev
 	random(1),
 	_isNew(false),
 	_chunkSource(NULL),
+	_chunkSlots(NULL),
+	_light(this),
 	_randValue(42184323),
 	_addend(1013904223),
 	_maxRecurse(0),
@@ -73,6 +72,7 @@ Level::Level(LevelStorage* levelStorage, const std::string& levelName, const Lev
 
 Level::~Level() {
 	LOGI("Erasing chunk source\n");
+	_chunkSlots = NULL;
 	delete _chunkSource;
 	LOGI("Erasing dimension\n");
 	delete dimension;
@@ -106,6 +106,7 @@ void Level::_init(const std::string& levelName, const LevelSettings& settings, i
     if (preparedData == NULL) {
         levelData = LevelData(settings, levelName, generatorVersion);
 		levelData.setWorldChunks(BIG_WORLD_CHUNKS);
+		levelData.setChunksOf(BIG_NETHER_CHUNKS, BIG_END_CHUNKS);
     } else {
 		levelData = *preparedData;
         levelData.setLevelName(levelName);
@@ -117,9 +118,10 @@ void Level::_init(const std::string& levelName, const LevelSettings& settings, i
 		dimension = DimensionFactory::createDefaultDimension( &levelData );
 	}
 
-	setWorldChunks(dimension->id == Dimension::NORMAL ? levelData.getWorldChunks() : CHUNK_SLOTS);
+	setWorldChunks(dimension->id == Dimension::NETHER || dimension->id == Dimension::END ? levelData.chunksOf(dimension->id) : levelData.getWorldChunks());
     dimension->init(this);
     _chunkSource = createChunkSource();
+	if (_chunkSource->isChunkCache) _chunkSlots = ((ChunkCache*)_chunkSource)->table();
 	// The world exists but this part of it doesn't yet: generate and light it
 	levelData.setDimension(dimension->id);
 	if (levelStorage && levelStorage->isDimensionNew()) _isNew = true;
@@ -262,10 +264,10 @@ void Level::tick() {
 		}
 	}
 	TIMER_POP_PUSH("tickPending");
-	if (!guest) tickPendingTicks(false);
+	tickPendingTicks(false);
 
 	TIMER_POP_PUSH("tickTiles");
-    if (!guest) tickTiles();
+    tickTiles();
 
 	TIMER_POP_PUSH("sendEntityData");
 	for (unsigned int i = 0; i < entities.size(); ++i) {
@@ -563,6 +565,7 @@ int Level::getTile(int x, int y, int z) {
 	//	int a = 0;
 	//}
 	//LOGI("%d ", z);
+    if (const LevelChunk* c = inMemory(x >> 4, z >> 4)) return c->tileAt(x & 15, y, z & 15);
     return getChunk(x >> 4, z >> 4)->getTile(x & 15, y, z & 15);
 }
 
@@ -596,7 +599,7 @@ bool Level::hasChunksAt(int x0, int y0, int z0, int x1, int y1, int z1) {
 }
 
 bool Level::hasChunk(int x, int z) {
-    return _chunkSource->hasChunk(x, z);
+    return inMemory(x, z) != NULL || _chunkSource->hasChunk(x, z);
 }
 
 LevelChunk* Level::getChunkAt(int x, int z) {
@@ -604,6 +607,7 @@ LevelChunk* Level::getChunkAt(int x, int z) {
 }
 
 LevelChunk* Level::getChunk(int x, int z) {
+    if (LevelChunk* c = inMemory(x, z)) return c;
     return _chunkSource->getChunk(x, z);
 }
 
@@ -754,7 +758,7 @@ void Level::updateNeighborsAt(int x, int y, int z, int tile) {
 }
 
 /*private*/ void Level::neighborChanged(int x, int y, int z, int type) {
-    if (noNeighborUpdate || isClientSide || guest) return;
+    if (noNeighborUpdate || isClientSide) return;
     Tile* tile = Tile::tiles[getTile(x, y, z)];
     if (tile != NULL) tile->neighborChanged(this, x, y, z, type);
 }
@@ -807,6 +811,7 @@ bool Level::isSkyLit(int x, int y, int z) {
     //}
     if (y < 0) return false;
     if (y >= DEPTH) return true;
+    if (const LevelChunk* q = inMemory(x >> 4, z >> 4)) return y >= q->heightAt(x & 15, z & 15);
     if (!hasChunk(x >> 4, z >> 4)) return false;
 
     LevelChunk* c = getChunk(x >> 4, z >> 4);
@@ -820,6 +825,7 @@ int Level::getHeightmap(int x, int z) {
     //if (x < -MAX_LEVEL_SIZE || z < -MAX_LEVEL_SIZE || x >= MAX_LEVEL_SIZE || z > MAX_LEVEL_SIZE) {
     //    return 0;
     //}
+    if (const LevelChunk* q = inMemory(x >> 4, z >> 4)) return q->heightAt(x & 15, z & 15);
     if (!hasChunk(x >> 4, z >> 4)) return 0;
 
     LevelChunk* c = getChunk(x >> 4, z >> 4);
@@ -837,29 +843,16 @@ Biome* Level::getBiome( int x, int z ) {
 	return dimension->biomeSource->getBiome(x, z);
 }
 
-void Level::updateLightIfOtherThan(const LightLayer& layer, int x, int y, int z, int expected) {
-    if (dimension->hasCeiling && (&layer) == &LightLayer::Sky) return;
-
-    if (!hasChunkAt(x, y, z)) return;
-
-    if (&layer == &LightLayer::Sky) {
-        if (isSkyLit(x, y, z)) expected = 15;
-    } else if (&layer == &LightLayer::Block) {
-        int t = getTile(x, y, z);
-        if (Tile::lightEmission[t] > expected) expected = Tile::lightEmission[t];
-    }
-
-    if (getBrightness(layer, x, y, z) != expected) {
-        updateLight(layer, x, y, z, x, y, z);
-    }
-}
-
 int Level::getBrightness(const LightLayer& layer, int x, int y, int z) {
     if (y < 0 || y >= DEPTH/* || x < -MAX_LEVEL_SIZE || z < -MAX_LEVEL_SIZE || x >= MAX_LEVEL_SIZE || z > MAX_LEVEL_SIZE*/) {
         return layer.surrounding;
     }
     int xc = x >> 4;
     int zc = z >> 4;
+    if (const LevelChunk* q = inMemory(xc, zc)) {
+        const int pos = (x & 15) << 11 | (z & 15) << 7 | y;
+        return &layer == &LightLayer::Sky ? q->skyLight.get(pos) : q->blockLight.get(pos);
+    }
     if (!hasChunk(xc, zc)) return 0;
     LevelChunk* c = getChunk(xc, zc);
     return c->getBrightness(layer, x & 15, y, z & 15);
@@ -999,28 +992,24 @@ HitResult Level::clip(const Vec3& A, const Vec3& b, bool liquid /*= false*/, boo
 }
 
 void Level::playSound(Entity* entity, const std::string& name, float volume, float pitch) {
-    if (linked && !Link::sound(this, name, entity->x, entity->y - entity->heightOffset, entity->z, volume, pitch)) return;
     for (unsigned int i = 0; i < _listeners.size(); i++) {
         _listeners[i]->playSound(name, entity->x, entity->y - entity->heightOffset, entity->z, volume, pitch);
     }
 }
 
 void Level::playSound(float x, float y, float z, const std::string& name, float volume, float pitch) {
-    if (linked && !Link::sound(this, name, x, y, z, volume, pitch)) return;
     for (unsigned int i = 0; i < _listeners.size(); i++) {
         _listeners[i]->playSound(name, x, y, z, volume, pitch);
     }
 }
 
 void Level::levelEvent(Player* source, int type, int x, int y, int z, int data) {
-    if (linked) Link::levelEvent(this, type, x, y, z, data);
     for (unsigned int i = 0; i < _listeners.size(); i++) {
         _listeners[i]->levelEvent(source, type, x, y, z, data);
     }
 }
 
 void Level::tileEvent(int x, int y, int z, int b0, int b1) {
-	if (linked) Link::tileEvent(this, x, y, z, b0, b1);
 	int t = getTile(x, y, z);
 	if (t > 0) Tile::tiles[t]->triggerEvent(this, x, y, z, b0, b1);
 
@@ -1059,7 +1048,6 @@ void Level::addParticle(ParticleType::Id id, float x, float y, float z, float xd
 }
 
 bool Level::addEntity(Entity* e) {
-	if (guest && Link::made(e)) return true;
 	Entity* prev = getEntity(e->entityId);
 	if (prev)
 		removeEntity(prev);
@@ -1380,7 +1368,6 @@ float Level::getStarBrightness(float a) {
 }
 
 void Level::addToTickNextTick(int x, int y, int z, int tileId, int tickDelay) {
-	if (guest) return;
 	TickNextTickData td(x, y, z, tileId);
     int r = 8;
     if (instaTick) {
@@ -1594,7 +1581,7 @@ void Level::tick(Entity* e, bool actual) {
     e->xRotO = e->xRot;
 
 #ifdef XBOX
-	if (actual && e->inChunk && !players.empty() && !guest) {
+	if (actual && e->inChunk && !players.empty()) {
 		float nearest = 1e9f;
 		for (unsigned i = 0; i < players.size(); ++i) {
 			const float dx = players[i]->x - e->x, dz = players[i]->z - e->z;
@@ -1604,10 +1591,7 @@ void Level::tick(Entity* e, bool actual) {
 	}
 #endif
     if (actual && e->inChunk) {
-		const bool watched = isClientSide;
-		if (guest && Link::mine(e)) isClientSide = false; // his own console plays him
         e->tick();
-		isClientSide = watched;
     }
 
 	TIMER_PUSH("chunkCheck");
@@ -1749,8 +1733,7 @@ void Level::explode(Entity* source, float x, float y, float z, float r) {
 
 /* in java, this returns an Explosion */
 void Level::explode(Entity* source, float x, float y, float z, float r, bool fire) {
-	if (linked) Link::boom(this, x, y, z, r, fire);
-	if (!isClientSide && !guest) {
+	if (!isClientSide) {
 		Explosion explosion(this, source, x, y, z, r);
 		explosion.fire = fire;
 		explosion.explode();
@@ -1873,37 +1856,13 @@ void Level::removeTileEntity(int x, int y, int z) {
 //
 
 int Level::getLightsToUpdate() {
-    return _lightUpdates.size();
+    return _light.waiting();
 }
 
+/// True if there is more to do. There never is: the engine finishes what it has
 bool Level::updateLights() {
-    if (_maxRecurse >= 50) {
-        return false;
-    }
-	//static int _MaxSize = 0;
-    _maxRecurse++;
-    //try {
-        int max = 500;
-        while ((int)_lightUpdates.size() > 0) {
-            if (--max <= 0)
-			{
-				_maxRecurse--;
-				return true;
-			}
-			LightUpdate l = _lightUpdates.back();
-            _lightUpdates.pop_back();
-			l.update(this);
-			//if ((int)_lightUpdates.size() > _MaxSize)
-			//{
-			//	LOGI("MAX_updsize_light: %d (%d)\n", _lightUpdates.size(), _MaxSize);
-			//	_MaxSize = _lightUpdates.size();
-			//}
-        }
-		_maxRecurse--;
-        return false;
-    //} finally {
-        //maxRecurse--;
-    //}
+	_light.run();
+	return false;
 }
 
 void Level::setUpdateLights(bool doUpdate) {
@@ -1911,55 +1870,16 @@ void Level::setUpdateLights(bool doUpdate) {
 }
 
 void Level::updateLight(const LightLayer& layer, int x0, int y0, int z0, int x1, int y1, int z1) {
-    updateLight(layer, x0, y0, z0, x1, y1, z1, true);
+	const bool sky = &layer == &LightLayer::Sky;
+	if ((dimension->hasCeiling && sky) || !_updateLights) return;
+	if (y0 < 0) y0 = 0;
+	if (y1 >= DEPTH) y1 = DEPTH - 1;
+	for (int x = x0; x <= x1; ++x)
+		for (int z = z0; z <= z1; ++z)
+			if (inMemory(x >> 4, z >> 4))
+				for (int y = y0; y <= y1; ++y) _light.check(sky, x, y, z);
 }
 
-static int maxLoop = 0;
-
-void Level::updateLight(const LightLayer& layer, int x0, int y0, int z0, int x1, int y1, int z1, bool join) {
-    if ((dimension->hasCeiling && &layer == &LightLayer::Sky) || !_updateLights) return;
-
-    maxLoop++;
-	//if (x0 < -5 || z0 < -5) LOGI("x, z: %d, %d\n", x0, z0);
-    if (maxLoop == 50) {
-        maxLoop--;
-        return;
-    }
-    int xm = (x1 + x0) / 2;
-    int zm = (z1 + z0) / 2;
-    if (!hasChunkAt(xm, Level::DEPTH / 2, zm)) {
-        maxLoop--;
-        return;
-    }
-    if (getChunkAt(xm, zm)->isEmpty())
-	{
-		maxLoop--;
-		return;
-	}
-    int count = _lightUpdates.size();
-    if (join) {
-        int toCheck = 5;
-        if (toCheck > count) toCheck = count;
-        for (int i = 0; i < toCheck; i++) {
-            LightUpdate& last = _lightUpdates[_lightUpdates.size() - i - 1];
-            if (last.layer == &layer && last.expandToContain(x0, y0, z0, x1, y1, z1)) {
-                maxLoop--;
-                return;
-            }
-        }
-    }
-    _lightUpdates.push_back(LightUpdate(layer, x0, y0, z0, x1, y1, z1));
-#ifdef XBOX
-    int max = 120000; // 28 bytes each; a million would be half of all memory
-#else
-    int max = 1000000;
-#endif
-    if ((int)_lightUpdates.size() > max) {
-        LOGI("More than %d updates, aborting lighting updates\n", max);
-        _lightUpdates.clear();
-    }
-    maxLoop--;
-}
 //
 //    // int xxo, yyo, zzo;
 //
@@ -1979,7 +1899,7 @@ void Level::setSpawnSettings(bool spawnEnemies, bool spawnFriendlies) {
 
 void Level::animateTick(int xt, int yt, int zt) {
     int r = 16;
-    Random animateRandom;
+    static Random animateRandom;
 
     for (int i = 0; i < 667; i++) { // as many looks as Java takes
         int x = xt + random.nextInt(r) - random.nextInt(r);
@@ -2159,7 +2079,6 @@ bool Level::mayInteract(Player* player, int xt, int yt, int zt) {
 
 void Level::broadcastEntityEvent(Entity* e, char eventId) {
 	if (isClientSide) return;
-	if (linked) Link::entityEvent(this, e, eventId);
 
 	EntityEventPacket packet(e->entityId, eventId);
 	raknetInstance->send(packet);

@@ -1,6 +1,4 @@
 #include "MenuScreens.h"
-#include "../../../network/LinkPlay.h"
-#include "../../../network/Wire.h"
 #include "Tutorial.h"
 #include "../Font.h"
 #include "../../Minecraft.h"
@@ -180,31 +178,13 @@ void ConsoleWorldList::init() {
 			addRow(i, levels[i].id == Tutorial::WORLD ? CRAFTING_TABLE : GRASS, trimmed(minecraft, levels[i].name, 128),
 				levels[i].gameType == GameType::Creative ? "Creative" : "Survival");
 	focus = first = 0;
-	if (tab == JOIN) listGames();
 }
-
-void ConsoleWorldList::listGames() {
-	Link::look(minecraft);
-	const std::vector<Link::Game>& g = Link::games();
-	std::vector<unsigned> now;
-	for (unsigned i = 0; i < g.size(); ++i) now.push_back(g[i].address * 8 + g[i].players);
-	if (now == addresses && entries.size() == g.size()) return;
-	addresses = now;
-	clearRows();
-	for (unsigned i = 0; i < g.size(); ++i) { char s[16]; sprintf(s, "%d / %d", g[i].players, Link::GUESTS + 1); addRow(i, GRASS, trimmed(minecraft, g[i].name, 160), s); }
-	focus = Mth::clamp(focus, 0, Mth::Max(0, (int)entries.size() - 1));
-}
-
-void ConsoleWorldList::tick() { if (tab == JOIN) listGames(); }
 
 void ConsoleWorldList::drawEmpty() {
 	const int LIST_X = (width - LIST_W) / 2;
 	const int x = LIST_X + 16, y = LIST_Y + 18, w = LIST_W - 32;
 	if (tab == LOAD) wrapped(minecraft, "There are no saved worlds yet. Make one on the Create tab.", x, y, w);
-	if (tab != JOIN) return;
-	const Wire::State s = Wire::state();
-	wrapped(minecraft, !Link::news().empty() ? Link::news() : s == Wire::NO_CABLE ? "No network was found. Check the network cable, then start the game again." : s != Wire::READY ? "Switching the network on..."
-		: "Looking for games on this network... On the console that has the world, turn Online Game on with Y on the Load tab.", x, y, w);
+	if (tab == JOIN) wrapped(minecraft, "No games found. Multiplayer is not in this version yet.", x, y, w);
 }
 
 void ConsoleWorldList::load(const LevelSummary& l) {
@@ -224,7 +204,6 @@ void ConsoleWorldList::tutorial() {
 }
 
 void ConsoleWorldList::chosen(int id) {
-	if (tab == JOIN) { if (id < (int)Link::games().size()) Link::join(minecraft, Link::games()[id].address); return; }
 	if (tab == LOAD) { const LevelSummary l = levels[id]; load(l); return; }
 	if (id == 1) minecraft->setScreen(new ConsoleCreateWorld(true));
 	if (id == 2) tutorial();
@@ -233,7 +212,6 @@ void ConsoleWorldList::chosen(int id) {
 bool ConsoleWorldList::padEvent(int e) {
 	if (e == PAD_B) { minecraft->screenChooser.setScreen(SCREEN_STARTMENU); return true; }
 	if (e == PAD_X && tab == LOAD && !entries.empty()) { askDelete(minecraft, levels[entries[focus].id]); return true; }
-	if (e == PAD_Y && tab == LOAD) { minecraft->options.online = !minecraft->options.online; minecraft->options.save(); click(minecraft); return true; }
 	return ConsoleTabs::padEvent(e);
 }
 
@@ -242,8 +220,7 @@ void ConsoleWorldList::drawHints() {
 	int x = LIST_X;
 	if (!entries.empty()) x = hint(minecraft, x, height - 24, KEY_A, "Select");
 	x = hint(minecraft, x, height - 24, KEY_B, "Back");
-	if (tab == LOAD && !entries.empty()) x = hint(minecraft, x, height - 24, KEY_X, "Delete");
-	if (tab == LOAD) hint(minecraft, x, height - 24, KEY_Y, minecraft->options.online ? "Online Game: On" : "Online Game: Off");
+	if (tab == LOAD && !entries.empty()) hint(minecraft, x, height - 24, KEY_X, "Delete");
 }
 
 //
@@ -418,7 +395,7 @@ void ConsoleCreateWorld::build() {
 	hard.at = d / 3.0f;
 	add(LABEL, 0, "Texture Packs");
 	add(STRIP, 0, "");
-	add(CHECK, 6, "Online Game").on = minecraft->options.online;
+	add(CHECK, 6, "Online Game", false);
 	add(GAP, 0, "");
 	add(BUTTON, 4, "More Options");
 	add(BUTTON, 5, "Create New World");
@@ -492,7 +469,6 @@ void ConsoleCreateWorld::chosen(int id) {
 	if (id == 2) { s_new.creative = !s_new.creative; rebuild(); }
 	if (id == 3) { minecraft->options.difficulty = (minecraft->options.difficulty + 1) & 3; minecraft->options.save(); rebuild(); }
 	if (id == 4) mc->setScreen(new ConsoleMoreOptions(0));
-	if (id == 6) { minecraft->options.online = !minecraft->options.online; minecraft->options.save(); rebuild(); }
 	if (id != 5) return;
 	const bool host = s_new.rules >> GameRule::HOST_PRIVILEGES & 1;
 	if (!s_new.creative && !host) { createWorld(mc); return; }
@@ -539,15 +515,15 @@ void ConsoleMoreOptions::build() {
 		Item& flat = add(BUTTON, 103, "Customize Superflat", false);
 		flat.help = "Not in this version: a flat world has grass, two layers of dirt and bedrock.";
 		add(GAP, 0, "");
-		TICK(104, "Trust Players", false, false, "Not in this version: everybody who joins can build and dig.");
+		TICK(104, "Trust Players", false, false, "This version has no network play, so there is nobody to trust.");
 		TICK(GameRule::FIRE_SPREADS, "Fire Spreads", r >> GameRule::FIRE_SPREADS & 1, true, "When enabled, fire may spread to nearby flammable blocks.");
 		TICK(GameRule::TNT_EXPLODES, "TNT Explodes", r >> GameRule::TNT_EXPLODES & 1, true, "When enabled, TNT will explode when activated.");
 	} else {
 		const bool host = r >> GameRule::HOST_PRIVILEGES & 1;
-		TICK(110, "Online Game", minecraft->options.online, true, "When enabled, up to three other Xbox consoles on the same local network can join this world (System Link).");
-		TICK(111, "Invite Only", false, false, "Not in this version: anybody on the local network can join.");
-		TICK(112, "Allow friends of friends", false, false, "Not in this version: there are no friends lists.");
-		TICK(113, "Player vs Player", true, false, "Players can always hurt each other in this version.");
+		TICK(110, "Online Game", false, false, "This version has no network play.");
+		TICK(111, "Invite Only", false, false, "This version has no network play.");
+		TICK(112, "Allow friends of friends", false, false, "This version has no network play.");
+		TICK(113, "Player vs Player", false, false, "There is only one player in this version.");
 		TICK(GameRule::HOST_PRIVILEGES, "Host Privileges", host, true, "When enabled, the five options under this one can be changed, here and from Host Options while you play.");
 		for (unsigned i = 0; i < sizeof(GAME_RULES) / sizeof(GAME_RULES[0]); ++i) TICK(GAME_RULES[i].rule, GAME_RULES[i].name, r >> GAME_RULES[i].rule & 1, host || i > 4, GAME_RULES[i].help);
 	}
@@ -590,7 +566,6 @@ void ConsoleMoreOptions::chosen(int id) {
 		return;
 	}
 	if (id == 101) s_new.balanced = !s_new.balanced;
-	else if (id == 110) { minecraft->options.online = !minecraft->options.online; minecraft->options.save(); }
 	else if (id == 102) { const int s = (s_new.rules >> GameRule::BIOME_SCALE & 3) + 1; s_new.rules = (s_new.rules & ~(3 << GameRule::BIOME_SCALE)) | s % 3 << GameRule::BIOME_SCALE; }
 	else if (id < 32) s_new.rules ^= 1 << id;
 	rebuild();
@@ -925,24 +900,19 @@ bool ConsolePause::padEvent(int e) {
 //
 void ConsolePlayers::render(int xm, int ym, float a) {
 	const int w = 176, x = (width - w) / 2;
-	if (minecraft->level->guest) focus = 1; // the host sets the rules
-	else bar(minecraft, x, 40, w, 18, "Host Options", focus == 0);
+	bar(minecraft, x, 40, w, 18, "Host Options", focus == 0);
 	panel(minecraft, x, 64, w, 130);
 	text(minecraft, "Players/Invite", x + 8, 72, 0xff303030);
-	const PlayerList& all = minecraft->level->players;
-	for (unsigned i = 0; i < all.size() && i < 4; ++i) {
-		const int y = 83 + i * 24;
-		bar(minecraft, x + 7, y, w - 14, 22, "", focus == 1 && all[i] == minecraft->player);
-		icon(minecraft, all[i]->getTexture().c_str(), x + 12.0f, y + 3.0f, 16, 16, 8 / 64.0f, 8 / 32.0f, 8 / 64.0f, 8 / 32.0f);
-		centered(minecraft, all[i]->name.empty() ? minecraft->options.username : all[i]->name, x + w / 2, y + 7, focus == 1 && all[i] == minecraft->player ? 0xffffff20 : 0xffffffff);
-	}
+	bar(minecraft, x + 7, 83, w - 14, 22, "", focus == 1);
+	icon(minecraft, minecraft->options.skinFile().c_str(), x + 12.0f, 86, 16, 16, 8 / 64.0f, 8 / 32.0f, 8 / 64.0f, 8 / 32.0f);
+	centered(minecraft, minecraft->player->name.empty() ? minecraft->options.username : minecraft->player->name, x + w / 2, 90, focus == 1 ? 0xffffff20 : 0xffffffff);
 	int hx = safeX(width) + 4;
 	if (focus == 0) hx = hint(minecraft, hx, height - 22, KEY_A, "Select");
 	hint(minecraft, hx, height - 22, KEY_B, "Back");
 }
 
 bool ConsolePlayers::padEvent(int e) {
-	if ((e == PAD_UP || e == PAD_DOWN) && !minecraft->level->guest) { focus = !focus; click(minecraft); }
+	if (e == PAD_UP || e == PAD_DOWN) { focus = !focus; click(minecraft); }
 	if (e == PAD_A && focus == 0) { click(minecraft); minecraft->setScreen(new ConsoleHostOptions()); }
 	else if (e == PAD_B || e == PAD_BACK) minecraft->setScreen(NULL);
 	return true;

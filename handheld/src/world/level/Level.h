@@ -42,7 +42,6 @@ typedef std::vector<Player*> PlayerList;
 typedef std::vector<LevelListener*> ListenerList;
 typedef std::set<ChunkPos> ChunkPosSet;
 typedef std::set<TickNextTickData> TickDataSet;
-typedef std::vector<LightUpdate> LightUpdateList;
 
 typedef struct PRInfo {
  	PRInfo(Entity* e, int ticks): e(e), ticks(ticks) {}
@@ -104,6 +103,12 @@ public:
     bool hasChunk(int x, int z);
     LevelChunk* getChunkAt(int x, int z);
     LevelChunk* getChunk(int x, int z);
+	/// The chunk if it is in memory, else NULL. No virtual calls: most of what a tick does comes down to this
+	LevelChunk* inMemory(int xc, int zc) const {
+		if (!_chunkSlots) return NULL;
+		LevelChunk* c = _chunkSlots[(xc & (CHUNK_SLOTS - 1)) + (zc & (CHUNK_SLOTS - 1)) * CHUNK_SLOTS];
+		return c && c->x == xc && c->z == zc ? c : NULL;
+	}
 
 	bool setTileAndDataNoUpdate(int x, int y, int z, int tile, int data);
     bool setTileNoUpdate(int x, int y, int z, int tile);
@@ -136,14 +141,12 @@ public:
     float getBrightness(int x, int y, int z);
     int getBrightness(const LightLayer& layer, int x, int y, int z);
     void setBrightness(const LightLayer& layer, int x, int y, int z, int brightness);
-    void updateLightIfOtherThan(const LightLayer& layer, int x, int y, int z, int expected);
 
 	int getLightsToUpdate();
 	int getTicksWaiting() const { return _tickNextTickSet.size(); }
 	bool updateLights();
 	void setUpdateLights(bool doUpdate);
 	void updateLight(const LightLayer& layer, int x0, int y0, int z0, int x1, int y1, int z1);
-	void updateLight(const LightLayer& layer, int x0, int y0, int z0, int x1, int y1, int z1, bool join);
 
     //HitResult clip(const Vec3& a, const Vec3& b);
     HitResult clip(const Vec3& a, const Vec3& b, bool liquid = false, bool solidOnly = false);
@@ -294,8 +297,6 @@ private:
 public:
 	bool instaTick;
 	bool isClientSide;
-	bool guest;   // a copy of what another console keeps, see network/LinkPlay.h
-	bool linked;  // somebody else wants to know what changes here
 	bool isGeneratingTerrain;
 	int difficulty;
     AdventureSettings adventureSettings;
@@ -322,6 +323,7 @@ protected:
 
 	ListenerList _listeners;
 	ChunkSource* _chunkSource;
+	LevelChunk* const* _chunkSlots; // the chunk cache's own table
 	LevelStorage* const levelStorage;
 	LevelData levelData;
 
@@ -337,7 +339,7 @@ private:
 	//EntityList  _entitiesToRemove;
 	TickDataSet _tickNextTickSet;
 	ChunkPosSet _chunksToPoll;
-	LightUpdateList _lightUpdates;
+	LightEngine _light;
 	EntityMap _pendingEntityData;
 	bool _updateLights;
 

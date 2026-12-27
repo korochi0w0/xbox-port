@@ -6,7 +6,7 @@ With the Nether, the End, and the blocks, mobs and rules of Java Edition 1.12.2.
 </p>
 
 <p align="center">
-<img src="https://img.shields.io/badge/build-16-9BE61E?style=flat-square&labelColor=0A120A" alt="Build 16">
+<img src="https://img.shields.io/badge/build-17-9BE61E?style=flat-square&labelColor=0A120A" alt="Build 17">
 <img src="https://img.shields.io/badge/console-original_Xbox-6FC10E?style=flat-square&labelColor=0A120A" alt="Original Xbox">
 <img src="https://img.shields.io/badge/memory-64_MB-6FC10E?style=flat-square&labelColor=0A120A" alt="64 MB">
 <img src="https://img.shields.io/badge/built_with-nxdk-6FC10E?style=flat-square&labelColor=0A120A" alt="nxdk">
@@ -38,8 +38,8 @@ With the Nether, the End, and the blocks, mobs and rules of Java Edition 1.12.2.
 | | |
 | --- | --- |
 | 🟩 **Worlds** | Bigger worlds, Java's biomes, caves, villages, mineshafts, strongholds |
-| 🟥 **The Nether** | Portals of any size up to 21 x 21, ghasts, blazes, the Wither |
-| 🟪 **The End** | Crystals, the Ender Dragon and its breath |
+| 🟥 **The Nether** | 432 x 432 blocks, three fortresses over the lava sea, portals up to 21 x 21, ghasts, blazes, the Wither |
+| 🟪 **The End** | 864 x 864 blocks: the Ender Dragon and its breath, then outer islands with chorus and four cities |
 | 🟧 **Fire** | Java's own rules. It climbs, jumps, and rain puts it out |
 | 🟦 **Survival** | Hunger, sprinting, experience, enchanting, brewing, anvils |
 | 🟫 **Building** | Redstone, pistons, hoppers, rails, shulker boxes |
@@ -92,7 +92,7 @@ make NXDK_DIR=/path/to/nxdk
 | | |
 | --- | --- |
 | 🟩 Tested | Each part in a PC build of the same code. The console build in a stand-in for the Xbox |
-| 🟨 Not yet | Build 16 in xemu or on a real Xbox, its frame rate, and System Link between two consoles |
+| 🟨 Not yet | Build 17 in xemu or on a real Xbox, and its frame rate |
 | 🟥 Missing | Internet play, split screen, endless outer End islands |
 
 **All the details** are in [the full notes](handheld/project/xbox/README.md): every feature, known gaps, speed and memory.

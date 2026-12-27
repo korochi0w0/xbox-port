@@ -145,6 +145,23 @@ private:
 	/* generates a random number on [0,0xffffffff]-interval */
 	unsigned long genrand_int32(void)
 	{
+		// The same numbers as below, but each word is only stirred when it is asked for. Much of
+		// this game seeds a generator, draws a handful of numbers and throws it away
+		if (_mti >= N) { if (_mti == N + 1) init_genrand(5489UL); _mti = 0; }
+		{
+			const int kk = _mti++;
+			unsigned long w = (_mt[kk] & UPPER_MASK) | (_mt[kk == N - 1 ? 0 : kk + 1] & LOWER_MASK);
+			w = _mt[kk < N - M ? kk + M : kk + M - N] ^ (w >> 1) ^ ((w & 1) ? MATRIX_A : 0);
+			_mt[kk] = w;
+			w ^= (w >> 11);
+			w ^= (w << 7) & 0x9d2c5680UL;
+			w ^= (w << 15) & 0xefc60000UL;
+			w ^= (w >> 18);
+			return w;
+		}
+	}
+	unsigned long genrand_int32_block(void)
+	{
 		unsigned long y;
 		static unsigned long mag01[2]={0x0UL, MATRIX_A};
 		/* mag01[x] = x * MATRIX_A  for x=0,1 */

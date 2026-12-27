@@ -5,6 +5,7 @@
 #include "Tile.h"
 #include "FenceTile.h"
 #include "OreTile.h"
+#include "JavaTiles.h"
 #include "../material/Material.h"
 
 /** Slows whatever walks on it. */
@@ -60,15 +61,20 @@ public:
 };
 
 /** Takes an Eye of Ender. Twelve filled frames open the portal. */
-class EndPortalFrameTile: public Tile
+class EndPortalFrameTile: public BoxTile
 {
 public:
 	static const int EYE = 4;
-	EndPortalFrameTile(int id): Tile(id, 9 * 16 + 14, Material::stone) { setShape(0, 0, 0, 1, 13 / 16.0f, 1); }
+	EndPortalFrameTile(int id): BoxTile(id, 9 * 16 + 14, Material::stone) {}
 	int getTexture(int face) { return getTexture(face, 0); }
 	int getTexture(int face, int data);
-	bool isSolidRender() { return false; }
-	bool isCubeShaped() { return false; }
+	/// The frame, and the eye that stands out of it
+	bool select(LevelSource* level, int x, int y, int z, int data, int i) {
+		if (i == 0) { part(0, 0, 0, 0, 16, 13, 16); return true; }
+		if (i == 1 && (data & EYE)) { part(1, 4, 13, 4, 12, 16, 12); return true; }
+		part(0, 0, 0, 0, 16, 13, 16);
+		return false;
+	}
 	int getResourceCount(Random* random) { return 0; }
 	bool use(Level* level, int x, int y, int z, Player* player);
 	static bool tryOpenPortal(Level* level, int x, int y, int z);

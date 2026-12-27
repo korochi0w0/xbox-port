@@ -1,5 +1,4 @@
 #include "Weather.h"
-#include "../../network/LinkPlay.h"
 #include "tile/FireTile.h"
 #include "../Difficulty.h"
 #include "Level.h"
@@ -94,7 +93,6 @@ void Weather::strike(Level* level, float x, float y, float z) {
 	Bolt& b = bolts[slot];
 	b.x = x; b.y = y; b.z = z; b.seed = r.nextInt(); b.life = 5 + r.nextInt(6);
 	flash = 3;
-	if (level->linked) Link::bolt(level, x, y, z);
 	level->playSound(x, y, z, "entity.lightning.thunder", 10000, 0.8f + r.nextFloat() * 0.2f);
 	level->playSound(x, y, z, "entity.lightning.impact", 2, 0.5f + r.nextFloat() * 0.2f);
 	const int bx = Mth::floor(x), by = Mth::floor(y), bz = Mth::floor(z);

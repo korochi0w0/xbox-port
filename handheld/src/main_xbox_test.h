@@ -1,7 +1,4 @@
 #include "client/particle/ParticleEngine.h"
-#include "network/LinkPlay.h"
-#include "network/Wire.h"
-#include "client/gamemode/GameMode.h"
 #include "world/level/levelgen/Structures.h"
 #include "world/level/biome/BiomeSource.h"
 #include "world/level/tile/entity/TileEntity.h"
@@ -41,6 +38,7 @@
 #include "world/level/biome/Biome.h"
 #include "world/level/biome/BiomeSource.h"
 #include "client/renderer/LevelRenderer.h"
+#include "client/gamemode/GameMode.h"
 #include "world/item/crafting/Recipes.h"
 #include <malloc.h>
 
@@ -87,9 +85,6 @@ static void testBeforeInput(NinecraftApp* app) {
 		else if (app->player && sscanf(line.c_str(), "tp %f %f %f", &x, &y, &z) == 3) { app->player->setPos(x, y, z); app->player->xo=app->player->xOld=x; app->player->yo=app->player->yOld=app->player->y; app->player->zo=app->player->zOld=z; app->player->xd=app->player->yd=app->player->zd=0; app->player->fallDistance=0; }
 		else if (app->player && sscanf(line.c_str(), "rot %f %f", &x, &y) == 2) { app->player->yRot = app->player->yRotO = x; app->player->xRot = app->player->xRotO = y; }
 		else if (app->player && line == "pos") printf("#pos %.2f %.2f %.2f hp %d onGround %d\n", app->player->x, app->player->y, app->player->z, app->player->health, app->player->onGround);
-		else if (sscanf(line.c_str(), "join %127s", a) == 1) Link::join(app, Wire::addressOf(a));
-		else if (sscanf(line.c_str(), "name %127s", a) == 1) app->user->name = a;
-		else if (line == "news") printf("#news '%s' games %d\n", Link::news().c_str(), (int)Link::games().size());
 		else if (line == "quit") exit(0);
 		else if (app->player == NULL && line == "mem") testGameCommand(app, "mem");
 		else if (app->level) testGameCommand(app, line.c_str());
@@ -192,19 +187,6 @@ void testGameCommand(NinecraftApp* app, const char* line) {
 	else if (!strncmp(line, "do ", 3)) { std::string said; const int n = Commands::run(l, app->player->x, app->player->bb.y0, app->player->z, line + 3, said); printf("#do %d %s\n", n, said.c_str()); }
 	else if (sscanf(line, "word %d %d %d %n", &x, &y, &z, &d) >= 3) { const char* text = line + d; if (JavaTileEntity* e = JavaBoxes::java(l, x, y, z)) e->words = ItemInstance::wordsId(text); }
 	else if (!strcmp(line, "me")) printf("#me %.2f %.2f %.2f v %.3f %.3f %.3f glide %d hp %d food %d dim %d wear %d off %d creative %d\n", app->player->x, app->player->y, app->player->z, app->player->xd, app->player->yd, app->player->zd, app->player->gliding, app->player->health, app->player->foodData.getFoodLevel(), l->dimension->id, app->player->getArmor(1) ? app->player->getArmor(1)->getAuxValue() : -1, app->player->offHand() ? app->player->offHand()->id : 0, app->player->abilities.instabuild);
-	else if (!strncmp(line, "online ", 7)) { app->options.online = line[7] == '1'; app->hostMultiplayer(); printf("#online %d\n", app->options.online); }
-	else if (!strcmp(line, "link")) { printf("#link host %d guest %d with %d, news '%s'\n", Link::hosting(), Link::isGuest(), Link::guests(), Link::news().c_str()); for (unsigned i = 0; i < l->players.size(); ++i) { Player* q = l->players[i]; const ItemInstance* h = q->inventory->getSelected(); printf("#player %s id %d at %.2f %.2f %.2f hp %d holds %d rides %d sleeps %d\n", q->name.c_str(), q->entityId, q->x, q->bb.y0, q->z, q->health, h && !h->isNull() ? h->id : 0, q->vehicleId, q->isSleeping()); } }
-	else if (sscanf(line, "gm dig %d %d %d", &x, &y, &z) == 3) printf("#dig %d\n", app->gameMode->destroyBlock(x, y, z, 1));
-	else if (sscanf(line, "gm on %d %d %d %d", &x, &y, &z, &d) == 4) printf("#on %d\n", app->gameMode->useItemOn(app->player, l, app->player->inventory->getSelected(), x, y, z, d, Vec3(x + 0.5f, y + 0.7f, z + 0.5f)));
-	else if (!strcmp(line, "gm air")) { app->player->aimDirection = app->player->getViewVector(1); app->gameMode->useItem(app->player, l, app->player->inventory->getSelected()); }
-	else if (!strcmp(line, "gm let")) { app->player->aimDirection = app->player->getViewVector(1); app->gameMode->releaseUsingItem(app->player); }
-	else if (sscanf(line, "gm hit %d", &id) == 1 || sscanf(line, "gm touch %d", &aux) == 1) { if (aux) id = aux; Entity* best = NULL; for (unsigned i = 0; i < l->entities.size(); ++i) { Entity* e = l->entities[i]; if (e != app->player && (id == -1 ? e->isPlayer() : e->isEntityType(id)) && (!best || e->distanceToSqr(app->player) < best->distanceToSqr(app->player))) best = e; }
-		if (best) { if (aux) printf("#touch %d\n", app->gameMode->interact(app->player, best)); else app->gameMode->attack(app->player, best); printf("#it is %d at %.1f %.1f %.1f hp %d\n", best->entityId, best->x, best->y, best->z, best->isMob() ? ((Mob*)best)->health : 0); } else printf("#none\n"); }
-	else if (sscanf(line, "who %d", &id) == 1) for (unsigned i = 0; i < l->entities.size(); ++i) { Entity* e = l->entities[i]; if (e->isEntityType(id) && e->distanceToSqr(app->player) < 900) printf("#who %d at %.2f %.2f %.2f hp %d hurt %d fire %d\n", e->entityId, e->x, e->y, e->z, e->isMob() ? ((Mob*)e)->health : 0, e->isMob() ? ((Mob*)e)->hurtTime : 0, e->onFire); }
-	else if (!strncmp(line, "echo ", 5)) printf("# --- %s\n", line + 5);
-	else if (!strcmp(line, "respawn")) app->player->respawn();
-	else if (!strcmp(line, "leave")) app->leaveGame();
-	else if (!strcmp(line, "bag")) { printf("#bag"); for (int i = 9; i < 45; ++i) { ItemInstance* it = app->player->inventory->getItem(i); if (it && !it->isNull()) printf(" %d=%d:%dx%d", i, it->id, it->getAuxValue(), it->count); } printf("\n"); }
 	else if (!strcmp(line, "hush")) Tutorial::off = true;
 	else if (!strcmp(line, "gui anvil")) { l->setTile((int)app->player->x, (int)app->player->y - 2, (int)app->player->z, 145); app->setScreen(new ConsoleAnvilScreen((int)app->player->x, (int)app->player->y - 2, (int)app->player->z)); }
 	else if (!strcmp(line, "gui creative")) app->setScreen(new ConsoleCreativeScreen());
@@ -444,6 +426,28 @@ void testGameCommand(NinecraftApp* app, const char* line) {
 		// a chunk's kept light and blocks survive the save format: compare after reload with "sum"
 	}
 	else if (sscanf(line, "facings %d", &x) == 1) TerrainMesher::cullFacings = x != 0;
+	else if (sscanf(line, "see %d", &x) == 1) LevelRenderer::seeThrough = x != 0;
+	else if (!strcmp(line, "air")) { ItemInstance* it = app->player->getSelectedItem(); if (it) app->gameMode->useItem(app->player, l, it); }
+	else if (!strcmp(line, "landsum")) {
+		unsigned b = 0, sk = 0, bl = 0; int n = 0;
+		const int xc = Mth::floor(app->player->x) >> 4, zc = Mth::floor(app->player->z) >> 4;
+		for (int cx = xc - 5; cx <= xc + 5; ++cx) for (int cz = zc - 5; cz <= zc + 5; ++cz) { if (!l->hasChunk(cx, cz)) continue; ++n;
+			for (int i = 0; i < 16; ++i) for (int k = 0; k < 16; ++k) for (int y = 0; y < 128; ++y) { b = b * 31 + l->getTile(cx * 16 + i, y, cz * 16 + k) * 16 + l->getData(cx * 16 + i, y, cz * 16 + k); sk = sk * 31 + l->getBrightness(LightLayer::Sky, cx * 16 + i, y, cz * 16 + k); bl = bl * 31 + l->getBrightness(LightLayer::Block, cx * 16 + i, y, cz * 16 + k); } }
+		for (int sky = 0; sky < 2; ++sky) {
+		const LightLayer& ly = sky ? LightLayer::Sky : LightLayer::Block;
+		int wrong = 0, dark = 0;
+		for (int i = xc * 16 - 70; i < xc * 16 + 86; ++i) for (int k = zc * 16 - 70; k < zc * 16 + 86; ++k) for (int y = 1; y < 127; ++y) {
+			const int t = l->getTile(i, y, k); int bk = Tile::lightBlock[t]; if (!bk) bk = 1;
+			int m = 0; static const int D[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+			for (int d = 0; d < 6; ++d) m = Mth::Max(m, l->getBrightness(ly, i + D[d][0], y + D[d][1], k + D[d][2]));
+			m = Mth::Max(sky ? (l->isSkyLit(i, y, k) ? 15 : 0) : (int)Tile::lightEmission[t], Mth::Max(m - bk, 0));
+			const int have = l->getBrightness(ly, i, y, k);
+			if (have != m) { ++wrong; if (have < m) ++dark; }
+		}
+		printf("#%s cells not settled: %d, %d of them too dark\n", sky ? "sky" : "lamp", wrong, dark);
+		}
+		printf("#land %d chunks blocks %08x sky %08x light %08x mesh %d KB\n", n, b, sk, bl, Chunk::meshBytes / 1024);
+	}
 	else if (!strcmp(line, "sum")) { unsigned h = 0; const int xc = (int)app->player->x >> 4, zc = (int)app->player->z >> 4; for (x = -2; x <= 2; ++x) for (z = -2; z <= 2; ++z) { LevelChunk* c = l->getChunkSource()->peek(xc + x, zc + z); if (c) for (y = 0; y < 128; ++y) for (int i = 0; i < 256; ++i) h = h * 31 + c->getTile(i & 15, y, i >> 4) * 16 + c->getData(i & 15, y, i >> 4); } printf("#sum %08x\n", h); }
 	else if (!strcmp(line, "texuse")) {
 		bool used[256] = { false };

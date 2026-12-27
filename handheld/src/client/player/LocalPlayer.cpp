@@ -1,5 +1,4 @@
 #include "LocalPlayer.h"
-#include "../../network/LinkPlay.h"
 #include "../Minecraft.h"
 #include "../../ErrorCodes.h"
 #include "../../world/entity/EntityEvent.h"
@@ -435,7 +434,6 @@ std::string LocalPlayer::getTexture() { return minecraft->options.skinFile(); }
 
 void LocalPlayer::swing() {
     super::swing();
-	if (level->linked) Link::swung();
 
     if (swingTime == -1) {
         AnimatePacket packet(AnimatePacket::Swing, this);

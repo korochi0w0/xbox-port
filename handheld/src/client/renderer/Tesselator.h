@@ -131,7 +131,8 @@ private:
 
 	int size;
 	int totalSize;
-	int maxVertices;
+	int maxVertices, maxQuadVertices;
+	void toTriangles();
 
 	int mode;
 	int accessMode;

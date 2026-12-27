@@ -1,4 +1,6 @@
 #include "LevelRenderer.h"
+#include <cstring>
+#include "../../world/level/tile/entity/TileEntity.h"
 
 #include "DirtyChunkSorter.h"
 #include "DistanceChunkSorter.h"
@@ -67,6 +69,9 @@ LevelRenderer::LevelRenderer( Minecraft* mc)
 	tileRenderer(NULL),
 	destroyProgress(0)
 {
+#ifdef XBOX
+	walked = false; cullCount = 0; cloudBuffer = 0; cloudVertices = 0;
+#endif
 #ifdef OPENGL_ES
 	int maxChunksWidth = 2 * 256 / CHUNK_SIZE + 1;
 	numListsOrBuffers = maxChunksWidth * maxChunksWidth * (128/CHUNK_SIZE) * 3;
@@ -131,6 +136,7 @@ void LevelRenderer::setLevel( Level* level )
 	xboxRange = 8;
 	if (level == NULL && chunks != NULL) { // make room before the next one loads
 		deleteChunks();
+		inView.clear(); walked = false;
 		dirtyChunks.clear();
 		chunksLength = xChunks = yChunks = zChunks = 0;
 	}
@@ -159,6 +165,9 @@ void LevelRenderer::setLevel( Level* level )
 void LevelRenderer::allChanged()
 {
 	deleteChunks();
+#ifdef XBOX
+	inView.clear(); _renderChunks.clear();
+#endif
 
 	Tile::leaves->setFancy(mc->options.fancyGraphics);
 	Tile::leaves_carried->setFancy(mc->options.fancyGraphics);
@@ -213,7 +222,7 @@ void LevelRenderer::allChanged()
 				chunk->occlusion_querying = false;
 				chunk->occlusion_visible = true;
 				chunk->visible = true;
-				chunk->id = count++;
+				chunk->id = c; ++count;
 				chunk->setDirty();
 
 				chunks[c] = chunk;
@@ -315,6 +324,7 @@ int LevelRenderer::render( Mob* player, int layer, float alpha )
 #ifdef XBOX
 	// Dense country (the Nether, mostly): pull the horizon in rather than run
 	// out of vertex memory and leave holes
+	if (layer == 0 && Chunk::meshBytes > XBOX_MESH_BUDGET) dropUnseen(player);
 	if (Chunk::meshBytes > XBOX_MESH_BUDGET && xboxRange > 4) {
 		xboxRange -= 2;
 		LOGI("Terrain needs %d KB, range now %d chunks\n", Chunk::meshBytes / 1024, xboxRange);
@@ -352,10 +362,11 @@ int LevelRenderer::render( Mob* player, int layer, float alpha )
 		zOld = player->z;
 
 		resortChunks(Mth::floor(player->x), Mth::floor(player->y), Mth::floor(player->z));
+#ifdef XBOX
+		restChunks(player); // cull() walks from near to far, there is nothing to sort
+#else
 		DistanceChunkSorter distanceSorter(player);
 		std::sort(sortedChunks, sortedChunks + chunksLength, distanceSorter);
-#ifdef XBOX
-		restChunks(player);
 #endif
 	}
 #ifdef XBOX
@@ -567,6 +578,16 @@ int LevelRenderer::renderChunks( int from, int to, int layer, float alpha )
 {
 	_renderChunks.clear();
 	int count = 0;
+#ifdef XBOX
+	if (layer == 0) { totalChunks = chunksLength; offscreenChunks = chunksLength - inView.size(); }
+	for (unsigned i = 0; i < inView.size(); ++i) {
+		Chunk* c = inView[i];
+		if (c->empty[layer]) { emptyChunks += layer == 0; continue; }
+		renderedChunks += layer == 0;
+		_renderChunks.push_back(c);
+		count++;
+	}
+#else
 	for (int i = from; i < to; i++) {
 		if (layer == 0) {
 			totalChunks++;
@@ -585,6 +606,7 @@ int LevelRenderer::renderChunks( int from, int to, int layer, float alpha )
 		}
 	}
 
+#endif
 	Mob* player = mc->cameraTargetPlayer;
 	float xOff = player->xOld + (player->x - player->xOld) * alpha;
 	float yOff = player->yOld + (player->y - player->yOld) * alpha;
@@ -648,13 +670,33 @@ void LevelRenderer::restChunks(Mob* player) {
 	}
 }
 
+/// Room for what is in view, from what isn't: the furthest first. It is built again when somebody looks that way
+void LevelRenderer::dropUnseen(Mob* player) {
+	while (Chunk::meshBytes > XBOX_MESH_BUDGET - XBOX_MESH_BUDGET / 16) {
+		Chunk* worst = NULL;
+		float far_ = 24 * 24;
+		for (int i = 0; i < chunksLength; ++i) {
+			Chunk* c = chunks[i];
+			if (c->visible || !c->hasMesh() || c->isEmpty()) continue;
+			const float d = c->distanceToSqr(player);
+			if (d > far_) { far_ = d; worst = c; }
+		}
+		if (!worst) return;
+		const bool dirty = worst->isDirty();
+		worst->reset();
+		worst->setDirty();
+		if (!dirty) dirtyChunks.push_back(worst);
+	}
+}
+
 /// The dirty chunk that matters most: near, and in view
 int LevelRenderer::nextDirtyChunk(Mob* player) const {
 	int best = -1;
 	float bestScore = 1e30f;
+	const bool full = Chunk::meshBytes > XBOX_MESH_BUDGET / 8 * 7; // nothing on the off chance then
 	for (unsigned i = 0; i < dirtyChunks.size(); ++i) {
 		const Chunk* c = dirtyChunks[i];
-		if (c->asleep) continue;
+		if (c->asleep || (full && !c->visible)) continue;
 		const float d = c->distanceToSqr(player), score = c->visible || d < 32 * 32 ? d : d * 9 + 4096;
 		if (score < bestScore) { bestScore = score; best = i; }
 	}
@@ -994,6 +1036,105 @@ void LevelRenderer::setTilesDirty( int x0, int y0, int z0, int x1, int y1, int z
 }
 
 
+#ifdef XBOX
+bool LevelRenderer::seeThrough = false;
+
+Chunk* LevelRenderer::sectionAt(int cx, int cy, int cz) const {
+	if (cy < 0 || cy >= yChunks) return NULL;
+	int xx = cx % xChunks, zz = cz % zChunks;
+	if (xx < 0) xx += xChunks;
+	if (zz < 0) zz += zChunks;
+	Chunk* c = chunks[(zz * yChunks + cy) * xChunks + xx];
+	return c->x == cx * CHUNK_SIZE && c->z == cz * CHUNK_SIZE ? c : NULL;
+}
+
+bool LevelRenderer::inSight(float x, float y, float z) const {
+	if (!walked) return true;
+	const int cx = Mth::floor(x) >> 4, cz = Mth::floor(z) >> 4;
+	const Chunk* c = sectionAt(cx, Mth::clamp(Mth::floor(y) >> 4, 0, yChunks - 1), cz);
+	return !c || c->visible;
+}
+
+/**
+ * From the section the eye is in, on to each neighbour that can be seen through it, and never
+ * back the way we came, as Java Edition does since 1.8. A cave with rock around it is not
+ * reached, so it is neither drawn nor built before there is nothing better to do.
+ */
+void LevelRenderer::cull( Culler* culler, float a )
+{
+	const Entity* eye = mc->cameraTargetPlayer;
+	const float ex = eye->xOld + (eye->x - eye->xOld) * a, ey = eye->yOld + (eye->y - eye->yOld) * a, ez = eye->zOld + (eye->z - eye->zOld) * a;
+	const int cx = Mth::floor(ex) >> 4, cy = Mth::floor(ey) >> 4, cz = Mth::floor(ez) >> 4;
+	// Nobody moved and nothing was built: what was in view still is
+	float key[21] = { ex, ey, ez, (float)(Chunk::changes & 0xffffff), (float)(mc->options.thirdPersonView * 2 + seeThrough) };
+	memcpy(key + 5, culler->view(), 16 * sizeof(float));
+	if (!inView.empty() && !memcmp(key, lastCull, sizeof(key))) return;
+	memcpy(lastCull, key, sizeof(key));
+	inView.clear();
+	++cullCount;
+	Chunk* start = sectionAt(cx, Mth::clamp(cy, 0, yChunks - 1), cz);
+	const int in = level->getTile(Mth::floor(ex), Mth::floor(ey), Mth::floor(ez));
+	walked = !seeThrough && start && !mc->options.thirdPersonView && !(in && Tile::tiles[in] && Tile::tiles[in]->isSolidRender());
+
+	if (!walked) { // the camera is not where the eye is
+		for (int x = 0; x < xChunks; ++x) for (int z = 0; z < zChunks; ++z) {
+			AABB column = chunks[getLinearCoord(x, 0, z)]->bb;
+			column.y1 = 130;
+			const bool any = culler->isVisible(column);
+			for (int y = 0; y < yChunks; ++y) {
+				Chunk* c = chunks[getLinearCoord(x, y, z)];
+				c->visible = any && culler->isVisible(c->bb);
+				if (c->visible) inView.push_back(c);
+			}
+		}
+		return;
+	}
+
+	for (int i = 0; i < chunksLength; ++i) chunks[i]->visible = false;
+	// seenFrom: the sides it was come in by. A second way in may show more of what lies beyond, so it is followed too
+	steps.clear();
+	if (cy >= yChunks || cy < 0) { // over the top of the world: in through every roof
+		const int y = cy < 0 ? 0 : yChunks - 1;
+		for (int x = 0; x < xChunks; ++x) for (int z = 0; z < zChunks; ++z) {
+			Chunk* c = chunks[getLinearCoord(x, y, z)];
+			const int side = cy < 0 ? 0 : 1;
+			c->seenAt = cullCount; c->seenFrom = 1 << side;
+			if (culler->isVisible(c->bb)) { c->visible = true; inView.push_back(c); steps.push_back(Step(c, side, 0)); }
+		}
+	} else { start->visible = true; start->seenAt = cullCount; start->seenFrom = 63; inView.push_back(start); steps.push_back(Step(start, 6, 0)); }
+
+	static const signed char STEP[6][3] = { { 0, -1, 0 }, { 0, 1, 0 }, { 0, 0, -1 }, { 0, 0, 1 }, { -1, 0, 0 }, { 1, 0, 0 } };
+	const int perY = xChunks, perZ = xChunks * yChunks, topY = (yChunks - 1) * CHUNK_SIZE;
+	for (unsigned i = 0; i < steps.size(); ++i) {
+		Chunk* c = steps[i].c;
+		const int ways = steps[i].ways, open = steps[i].side == 6 ? 63 : c->links[steps[i].side];
+		for (int f = 0; f < 6; ++f) {
+			if (!(open & 1 << f) || (ways & 1 << (f ^ 1))) continue;
+			// the grid wraps around, so the next one in it is only the neighbour if it says so
+			int at = c->id;
+			switch (f) {
+				case 0: if (c->y == 0) continue; at -= perY; break;
+				case 1: if (c->y == topY) continue; at += perY; break;
+				case 2: at -= perZ; if (at < 0) at += chunksLength; break;
+				case 3: at += perZ; if (at >= chunksLength) at -= chunksLength; break;
+				case 4: at = at % xChunks ? at - 1 : at + xChunks - 1; break;
+				default: at = at % xChunks == xChunks - 1 ? at - xChunks + 1 : at + 1; break;
+			}
+			Chunk* n = chunks[at];
+			const int side = f ^ 1;
+			if (n->seenAt == cullCount && (!n->visible || (n->seenFrom & 1 << side))) continue;
+			if (n->x != c->x + STEP[f][0] * CHUNK_SIZE || n->z != c->z + STEP[f][2] * CHUNK_SIZE) continue;
+			if (n->seenAt != cullCount) {
+				n->seenAt = cullCount; n->seenFrom = 0;
+				if (culler->isVisible(n->bb)) { n->visible = true; inView.push_back(n); }
+			}
+			if (!n->visible || (n->seenFrom & 1 << side)) continue;
+			n->seenFrom |= 1 << side;
+			steps.push_back(Step(n, side, ways | 1 << f));
+		}
+	}
+}
+#else
 void LevelRenderer::cull( Culler* culler, float a )
 {
 	for (int i = 0; i < chunksLength; i++) {
@@ -1009,6 +1150,7 @@ void LevelRenderer::cull( Culler* culler, float a )
 	}
 	cullStep++;
 }
+#endif
 
 void LevelRenderer::skyColorChanged()
 {
@@ -1056,7 +1198,11 @@ void LevelRenderer::renderEntities(Vec3 cam, Culler* culler, float a) {
 		for (int i = 0; i < totalEntities; i++) {
 			Entity* entity = entities[i];
 
-			if (entity->shouldRender(cam) && culler->isVisible(entity->bb))
+			if (entity->shouldRender(cam) && culler->isVisible(entity->bb)
+#ifdef XBOX
+				&& (inSight(entity->x, entity->bb.y0, entity->z) || inSight(entity->x, entity->bb.y1, entity->z) || inSight(entity->bb.x0, entity->bb.y1, entity->bb.z0) || inSight(entity->bb.x1, entity->bb.y1, entity->bb.z1))
+#endif
+				)
 			{
 				if (entity == mc->cameraTargetPlayer && mc->options.thirdPersonView == 0 && mc->cameraTargetPlayer->isPlayer() && !((Player*)mc->cameraTargetPlayer)->isSleeping()) continue;
 				if (entity == mc->cameraTargetPlayer && !mc->options.thirdPersonView)
@@ -1082,6 +1228,10 @@ void LevelRenderer::renderEntities(Vec3 cam, Culler* culler, float a) {
 
     TIMER_POP_PUSH("tileentities");
     for (unsigned int i = 0; i < level->tileEntities.size(); i++) {
+#ifdef XBOX
+		const TileEntity* te = level->tileEntities[i];
+		if (!inSight(te->x + 0.5f, te->y + 0.5f, te->z + 0.5f)) continue;
+#endif
         TileEntityRenderDispatcher::getInstance()->render(level->tileEntities[i], a);
     }
 
@@ -1171,6 +1321,27 @@ void LevelRenderer::renderClouds( float alpha ) {
 	float yy = /*level.dimension.getCloudHeight()*/ 128 - yOffs + 0.33f;//mc->player->y + 1;
 	float uo = (float) (xo * scale);
 	float vo = (float) (zo * scale);
+#ifdef XBOX
+	// The same 256 squares every frame: made once, then moved and coloured
+	if (!cloudBuffer) {
+		glGenBuffers2(1, &cloudBuffer);
+		t.begin();
+		for (int xx = -s * d; xx < +s * d; xx += s)
+			for (int zz = -s * d; zz < +s * d; zz += s) {
+				t.vertexUV((float)xx, 0, (float)zz + s, xx * scale, (zz + s) * scale);
+				t.vertexUV((float)xx + s, 0, (float)zz + s, (xx + s) * scale, (zz + s) * scale);
+				t.vertexUV((float)xx + s, 0, (float)zz, (xx + s) * scale, zz * scale);
+				t.vertexUV((float)xx, 0, (float)zz, xx * scale, zz * scale);
+			}
+		cloudVertices = t.end(true, cloudBuffer).vertexCount;
+	}
+	glColor4f(cr, cg, cb, 0.8f);
+	glMatrixMode(GL_TEXTURE); glPushMatrix2(); glLoadIdentity2(); glTranslatef2(uo, vo, 0);
+	glMatrixMode(GL_MODELVIEW); glPushMatrix2(); glTranslatef2(0, yy, 0);
+	drawArrayVT(cloudBuffer, cloudVertices, VertexSizeBytes);
+	glPopMatrix2();
+	glMatrixMode(GL_TEXTURE); glPopMatrix2(); glMatrixMode(GL_MODELVIEW);
+#else
 	t.begin();
 
 	t.color(cr, cg, cb, 0.8f);
@@ -1183,6 +1354,7 @@ void LevelRenderer::renderClouds( float alpha ) {
 		}
 	}
 	t.endOverrideAndDraw();
+#endif
 	glColor4f(1, 1, 1, 1.0f);
 	glDisable(GL_BLEND);
 	glEnable(GL_CULL_FACE);

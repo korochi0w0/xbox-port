@@ -17,6 +17,8 @@ public:
         frustum = Frustum::getFrustum();
     }
 
+	const float* view() const { return frustum.clip; }
+
 	void prepare(float xOff, float yOff, float zOff) {
         this->xOff = xOff;
         this->yOff = yOff;

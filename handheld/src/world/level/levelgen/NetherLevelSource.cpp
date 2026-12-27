@@ -1,5 +1,6 @@
 #include "NetherLevelSource.h"
 #include "../tile/JavaTiles.h"
+#include "BigStructures.h"
 #include "../Level.h"
 #include "../chunk/LevelChunk.h"
 #include "../tile/Tile.h"
@@ -25,12 +26,29 @@ NetherLevelSource::~NetherLevelSource() {
 	delete[] bufMix;
 }
 
-LevelChunk* NetherLevelSource::getChunk(int x, int z) {
-	random.setSeed((long)(x * 341872712l + z * 132899541l) ^ level->getSeed());
+LevelChunk* NetherLevelSource::getChunk(int x, int z) { return finishChunk(beginChunk(x, z)); }
+
+float NetherLevelSource::openness(int xc, int zc) {
+	unsigned char* blocks = new unsigned char[LevelChunk::ChunkBlockCount];
+	shape(xc, zc, blocks);
+	int open = 0, all = 0;
+	for (int x = 1; x < 16; x += 3) for (int z = 1; z < 16; z += 3) for (int y = 40; y < 56; ++y, ++all) open += blocks[x << 11 | z << 7 | y] == 0;
+	delete[] blocks;
+	return open / (float)all;
+}
+
+/// In two halves, so that walking through the Nether does not stop for a whole chunk at a time
+LevelChunk* NetherLevelSource::beginChunk(int x, int z) {
 	unsigned char* blocks = new unsigned char[LevelChunk::ChunkBlockCount];
 	LevelChunk* chunk = new LevelChunk(level, blocks, x, z);
 	shape(x, z, blocks);
-	surface(x, z, blocks);
+	return chunk;
+}
+
+LevelChunk* NetherLevelSource::finishChunk(LevelChunk* chunk) {
+	const int x = chunk->x, z = chunk->z;
+	random.setSeed((long)(x * 341872712l + z * 132899541l) ^ level->getSeed());
+	surface(x, z, chunk->rawBlocks());
 	chunk->seal();
 	chunk->recalcHeightmap();
 	return chunk;
@@ -115,6 +133,7 @@ void NetherLevelSource::surface(int xc, int zc, unsigned char* blocks) {
 
 void NetherLevelSource::postProcess(ChunkSource* parent, int xc, int zc) {
 	level->isGeneratingTerrain = true;
+	if (LEVEL_WIDTH > 256 && level->rule(GameRule::STRUCTURES)) BigStructures::fortress(level, this, xc, zc);
 	random.setSeed(((long)(xc * 7919 + zc * 104729)) ^ level->getSeed());
 	const int xo = xc * 16, zo = zc * 16;
 	for (int i = 0; i < 5; ++i)

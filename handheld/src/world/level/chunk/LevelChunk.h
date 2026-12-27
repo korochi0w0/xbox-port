@@ -73,7 +73,7 @@ public:
 	void removeTileEntity(int x, int y, int z);
 
     virtual bool isSkyLit(int x, int y, int z);
-	virtual void lightLava() {}
+	virtual void lightLava();
 	virtual void recalcBlockLights();
 	virtual void skyBrightnessChanged();
 
@@ -104,8 +104,7 @@ public:
     virtual bool isEmpty();
     const TEMap& getTileEntityMap() const;
 private:
-	void lightGap(int x, int z, int source);
-	void lightGaps(int x, int z);
+	void floodSky();
 
 	void recalcHeight(int x, int yStart, int z);
 public:
@@ -114,6 +113,10 @@ public:
 	static const int ChunkBlockCount = CHUNK_BLOCK_COUNT;
 	static const int ChunkSize = ChunkBlockCount;
 	static const int UpdateMapBitShift = 4; // power of (LEVEL_HEIGHT / 8) == 16
+
+	// The same without a virtual call, for code that knows it has a real chunk
+	int tileAt(int x, int y, int z) const { return blocks.get(x << 11 | z << 7 | y); }
+	int heightAt(int x, int z) const { return heightmap[z << 4 | x] & 0xff; }
 
 	int blocksLength; // ? needed or not? (i.e. are all chunks the same size?)
 

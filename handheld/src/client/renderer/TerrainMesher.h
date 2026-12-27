@@ -45,6 +45,11 @@ private:
 	void take(Layer& layer);
 	void finish();
 
+	/// Which sides of the section can be seen from which others: a flood fill through what is not solid
+	void connect(unsigned char* links);
+	unsigned char solid[4096];
+	signed char solidId[256];
+	int solids;
 	Chunk* target;
 	int slice;
 	bool sawSky, used[LAYERS];

@@ -41,7 +41,7 @@ bool EnderCrystal::hurt(Entity* source, int dmg) {
 //
 EnderDragon::EnderDragon(Level* level)
 :	super(level), flap(0), oFlap(0), crystalId(0),
-	tx(128), ty(80), tz(128), targetTime(0), dying(0), contactDelay(0), diving(false), orbit(0)
+	tx((float)EndDimension::center()), ty(80), tz((float)EndDimension::center()), targetTime(0), dying(0), contactDelay(0), diving(false), orbit(0)
 {
 	entityRendererId = ER_ENDERDRAGON_RENDERER;
 	textureName = "mob/dragon.png";
@@ -60,8 +60,8 @@ void EnderDragon::pickTarget() {
 	if (!diving) {
 		orbit += 0.9f + random.nextFloat() * 0.8f;
 		const float r = 28 + random.nextFloat() * 26;
-		tx = EndDimension::CENTER + Mth::cos(orbit) * r;
-		tz = EndDimension::CENTER + Mth::sin(orbit) * r;
+		tx = EndDimension::center() + Mth::cos(orbit) * r;
+		tz = EndDimension::center() + Mth::sin(orbit) * r;
 		ty = 76 + random.nextFloat() * 18;
 	}
 }

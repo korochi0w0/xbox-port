@@ -16,6 +16,9 @@ public:
 
 	virtual bool cubeFullyInFrustum(float x0, float y0, float z0, float x1, float y1, float z1) = 0;
 
+	/// The 16 numbers of the view it stands for, or NULL
+	virtual const float* view() const { return 0; }
+
 	virtual void prepare(float xOff, float yOff, float zOff) {}
 };
 

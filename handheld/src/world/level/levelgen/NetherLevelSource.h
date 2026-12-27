@@ -16,6 +16,10 @@ public:
 
 	bool hasChunk(int x, int y) { return true; }
 	LevelChunk* getChunk(int x, int z);
+	/// How much of this chunk is open cavern where a fortress would stand, 0 to 1
+	float openness(int xc, int zc);
+	LevelChunk* beginChunk(int x, int z);
+	LevelChunk* finishChunk(LevelChunk* chunk);
 	LevelChunk* create(int x, int z) { return getChunk(x, z); }
 	void postProcess(ChunkSource* parent, int x, int z);
 	bool tick() { return false; }

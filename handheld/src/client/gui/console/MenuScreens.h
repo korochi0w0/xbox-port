@@ -69,14 +69,11 @@ public:
 	ConsoleWorldList(Tab t): ConsoleTabs(t), choose(false) {}
 	void init();
 	bool padEvent(int e);
-	void tick();
 protected:
 	void chosen(int id);
 	void drawHints();
 	void drawEmpty();
 private:
-	void listGames();
-	std::vector<unsigned> addresses;
 	void load(const LevelSummary& l);
 	void tutorial();
 	LevelSummaryList levels;

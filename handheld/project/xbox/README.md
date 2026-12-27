@@ -12,7 +12,7 @@ to yourself.
 | --- | --- |
 | Gameplay, both new dimensions, menus, saving | Each part tried in a PC test build that shares the game code, using scripted controller input plus test commands (teleport, give item). Not played start to finish by hand. Sound output was compared with the original of one music disc by a program; nobody has listened to it |
 | Console build | The real `default.xbe` was run on a CPU emulator with a stand-in for the Xbox kernel, video, pad and sound hardware, limited to the memory xemu reported: the world menu, a new large world, walking while land loads, the third person camera, options, the Nether, the End and back, save and reload. The newer blocks, creatures, screens, weather and items were tried in the PC build only |
-| xemu | An earlier build started and was playable there. Build 16 has not been run in it yet, and System Link has only been tried between two copies of the PC build, not between two consoles, and the frame rate is unknown. There is more to draw and to think about than before |
+| xemu | An earlier build started and was playable there. Build 17 has not been run in it yet, and its frame rate is unknown |
 
 The first console build crashed after start-up in xemu. Two causes, both fixed:
 every file open failed (`xbox_fopen` called itself), and pbgl switched texturing
@@ -61,7 +61,7 @@ To glide, wear elytra, jump, and jump again while you fall. A shield in the left
 **Interface**
 * The menus follow the Xbox 360 Edition: Change Skin (ten skins, eight of them drawn for this port), How To Play (26 pages), Controls, Settings, Credits, Create World with More Options, loading screen with tips, Players and Host Options, exit questions, and a hint the first time you look at a kind of block. Left out: mini games, bought packs and everything that needs a network.
 * World rules, kept in the save: fire spreads, TNT explodes, daylight and weather cycle, keep inventory, mob spawning, griefing and loot, tile drops, natural regeneration. New worlds can be flat, have a bonus chest, no structures, or larger biomes. `gamerule` works in command blocks.
-* One world menu with Load, Create and Join tabs (triggers change tab). Create holds new worlds (name, seed, mode, difficulty) and the tutorial. Join lists the games on the local network.
+* One world menu with Load, Create and Join tabs (triggers change tab). Create holds new worlds (name, seed, mode, difficulty) and the tutorial. Join is empty: there is no multiplayer yet.
 * The tutorial is a normal survival world with a hint box that goes from looking around to the first tools and food. Delete the world on Load to start it over.
 * A title screen after the Xbox 360 Edition: logo with a subtitle, a yellow line from Java's own list, Play Game, Help & Options and Exit Game. Help & Options holds How To Play, Controls and Settings. The pause menu matches.
 * The Controls screen shows an original Xbox pad with a line to every button, and what each does in the chosen layout.
@@ -141,31 +141,23 @@ To glide, wear elytra, jump, and jump again while you fall. A shield in the left
 **The Nether**
 * A ruined portal stands near spawn. Its chest holds flint and steel and the
   missing obsidian; replace the two missing blocks and light the frame.
-* Netherrack caves, lava sea, soul sand, glowstone, quartz ore, and one fortress per world.
+* Netherrack caves, lava sea, soul sand, glowstone, quartz ore, and three fortresses, put together from Java's fifteen pieces over the widest caverns: bridges, corridors with chests, wart gardens and blaze spawners.
 * Ghasts, Blazes, Magma Cubes and Zombie Pigmen.
 
 **The End**
 * Endermen drop pearls and Blazes drop rods. Craft Eyes of Ender and throw one to find the portal room.
 * The island, towers, healing crystals, Endermen and the Ender Dragon with a boss bar.
   Killing it opens the way home and leaves the egg.
-* A purpur tower near the edge of the island, with shulkers, two chests and a pair of elytra in a frame on its roof.
+* Around the dragon's island lies empty space, and beyond it islands with chorus plants. Four of them have an End city, each reached through a gateway that opens when the dragon dies, with an ender pearl.
 
 Existing 0.6.1 worlds get the portals the first time they are opened. Back them up first.
 
-### System Link
-
-* Host: turn **Online Game** on (Y on the Load tab, or the box on Create), then open a world.
-* Guests: **Play Game > Join**, pick the world.
-* Two consoles need a switch, a router or a crossed cable. Without DHCP they make up 169.254.x.x addresses. TCP port 19132, UDP port 19133.
-* What a guest carries is kept in the host's world as `guest_<name>.dat`.
-* `src/network/LinkPlay.*` is the game side, `src/network/Wire.*` the sockets (lwIP on the console).
-
 ## Differences from the PC game
 
-* The Nether and the End are 256 x 256 blocks. One Nether block is about 3.4 overworld blocks in a new world, not 8.
-* Multiplayer is over the local network only (System Link, up to four consoles): no internet play, no split screen, no chat. Everybody has to stay within about 7 chunks of the host, whose console keeps the land; whoever falls behind is brought to him. Only the host can take the group to the Nether or the End. Leads can't be tied to fences by a guest.
+* In a new world the Nether is 432 x 432 blocks, two overworld blocks to one, not eight, and the End is 864 x 864. A Nether or End that was visited before build 17 stays 256 x 256.
+* No multiplayer yet.
 * Not here: patterns on shields, cloning and zooming maps, several stars or trails on one rocket. The knowledge book does nothing, as every recipe is known.
-* Worlds made before build 16 get no ocean monument or mansion. A new world has up to two monuments and one mansion, if it has the right land. The End has two cities on islands of their own, reached through gateways with an ender pearl, instead of endless outer islands. The stronghold is only its portal room.
+* Worlds made before build 16 get no ocean monument or mansion. A new world has up to two monuments and one mansion, if it has the right land. The stronghold is only its portal room.
 * A shulker box drops what is in it when broken. A beacon changes its effect when used, without a screen.
 * No curses. No wait between sword swings, as in Java since 1.9.
 * Fire burns and spreads in new worlds. In older ones that is off until you tick it in Host Options.
@@ -197,6 +189,9 @@ Ideas from Sodium, Lithium, FerriteCore, C2ME and ServerCore, written new in C++
 | `client/renderer/culling/FrustumData.h` | `boxInFrustum()`: one corner per plane, so every chunk is tested every frame |
 | `world/level/chunk/ChunkSections` | Blocks, data and light in 16 x 16 x 16 sections: shared when uniform, a 4-bit palette, or 8 bits; all from one pool of 2 KB cells |
 | `world/level/chunk/ChunkCache.h` | New land in steps over several ticks: shape, surface and light, then trees and ore |
+| `world/level/LightUpdate` | A light engine that only looks at blocks that changed: takes away what depended on them, then lets the rest flow back in. New chunks are lit by one flood. About a tenth of the work of before, and exact |
+| `client/renderer/LevelRenderer::cull` | Draws only the 16 x 16 x 16 sections that can be reached by sight from where you stand, as Java does since 1.8. When vertex memory runs out, unseen meshes go first, so the view distance stays |
+| `Level::inMemory` | Block, light and height lookups go straight to the chunk table, without virtual calls |
 | `util/Mth.h`, `world/level/tile/TileFlags`, `world/entity/ActivationRange.h` | A 4 KB sine table, one byte of flags per block for collision, and fewer thoughts for far-off animals and monsters |
 
 There is no greedy meshing: merged faces have to repeat their texture, and a face cut from

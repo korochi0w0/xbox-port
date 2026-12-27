@@ -115,8 +115,6 @@ src/client/sound/SoundEngine.cpp \
 src/locale/I18n.cpp \
 src/nbt/Tag.cpp \
 src/network/ClientSideNetworkHandler.cpp \
-src/network/Wire.cpp \
-src/network/LinkPlay.cpp \
 src/network/NetEventCallback.cpp \
 src/network/Packet.cpp \
 src/platform/CThread.cpp \
@@ -279,6 +277,7 @@ src/world/level/levelgen/EndLevelSource.cpp \
 src/world/level/levelgen/StructureBuilder.cpp \
 src/world/level/levelgen/BigStructures.cpp \
 src/world/level/levelgen/Monument.cpp \
+src/world/level/levelgen/Fortress.cpp \
 src/world/level/tile/DimensionTiles.cpp \
 src/world/entity/monster/DimensionMobs.cpp \
 src/world/entity/boss/EnderDragon.cpp \

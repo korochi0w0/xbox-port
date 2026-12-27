@@ -4,6 +4,7 @@
 #include "../../../util/Random.h"
 class Level;
 class RandomLevelSource;
+class NetherLevelSource;
 class ChestTileEntity;
 class BiomeSource;
 class Entity;
@@ -24,6 +25,15 @@ namespace BigStructures {
 	bool find(Level* level, int kind, int n, int& x, int& z);
 	/// Islands out in the corners of the End with a city on each, and the gateways there and back
 	void endCities(Level* level);
+	/// The fortresses of the Nether, a chunk's worth at a time: Fortress.cpp
+	void fortress(Level* level, NetherLevelSource* land, int xt, int zt);
+	bool findFortress(Level* level, int n, int& x, int& z);
+
+	/// The islands around the dragon's, in an End of the full size
+	struct Isle { int x, z, radius, top, city; }; // city: which one, or -1
+	const std::vector<Isle>& isles(long seed);
+	/// Cities, chorus and the gateways back, a chunk's worth at a time
+	void endLand(Level* level, int xt, int zt, Random& random);
 	/// Guardians keep coming in the waters of a monument
 	void guard(Level* level);
 	void gateway(Level* level, bool open);

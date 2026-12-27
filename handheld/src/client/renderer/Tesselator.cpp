@@ -29,6 +29,7 @@ Tesselator::Tesselator( int size )
 	totalSize(0),
 	accessMode(ACCESS_STATIC),
 	maxVertices(size / sizeof(VERTEX)),
+	maxQuadVertices(size / sizeof(VERTEX) * 2 / 3 - 8), // room to make triangles of them
 	_voidBeginEnd(false),
 	_nativeQuads(false)
 {
@@ -45,6 +46,18 @@ Tesselator::~Tesselator()
 {
 	delete[] vboIds;
 	delete[] _varray;
+}
+
+/// Static buffers are drawn as triangles: 0 1 2 3 becomes 0 1 2, 0 2 3. Done from the back, in place
+void Tesselator::toTriangles()
+{
+	const int quads = p / 4;
+	for (int q = quads - 1; q >= 0; --q) {
+		const VERTEX a = _varray[q * 4], b = _varray[q * 4 + 1], c = _varray[q * 4 + 2], d = _varray[q * 4 + 3];
+		VERTEX* out = _varray + q * 6;
+		out[0] = a; out[1] = b; out[2] = c; out[3] = a; out[4] = c; out[5] = d;
+	}
+	p = vertices = quads * 6;
 }
 
 void Tesselator::init()
@@ -78,6 +91,7 @@ RenderChunk Tesselator::end( bool useMine, int bufferId )
 	if (!tesselating || _voidBeginEnd) return RenderChunk();
 
 	tesselating = false;
+	if (mode == GL_QUADS && !_nativeQuads) toTriangles();
 	const int o_vertices = vertices;
 
 	if (vertices > 0) {
@@ -262,42 +276,10 @@ void Tesselator::vertex( float x, float y, float z )
 #ifndef STANDALONE_SERVER
 	count++;
 
-	if (mode == GL_QUADS && !_nativeQuads && (count & 3) == 0) {
-		for (int i = 0; i < 2; i++) {
-
-			const int offs = 3 - i;
-			VERTEX& src = _varray[p - offs];
-			VERTEX& dst = _varray[p];
-
-			if (hasTexture) {
-				dst.u = src.u;
-				dst.v = src.v;
-			}
-			if (hasColor) {
-				dst.color = src.color;
-			}
-			//if (hasNormal) {
-			//	dst.normal = src.normal;
-			//}
-
-			dst.x = src.x;
-			dst.y = src.y;
-			dst.z = src.z;
-
-			++vertices;
-			++p;
-		}
-	}
-
 	VERTEX& vertex = _varray[p];
-
-	if (hasTexture) {
-		vertex.u = u;
-		vertex.v = v;
-	}
-	if (hasColor) {
-		vertex.color = _color;
-	}
+	vertex.u = u;
+	vertex.v = v;
+	vertex.color = _color;
 	//if (hasNormal) {
 	//	vertex.normal = _normal;
 	//}
@@ -309,7 +291,7 @@ void Tesselator::vertex( float x, float y, float z )
 	++p;
 	++vertices;
 
-	if ((vertices & 3) == 0 && p >= maxVertices-1) {
+	if ((vertices & 3) == 0 && p >= maxQuadVertices) {
 		for (int i = 0; i < 3; ++i)
 			printf("Overwriting the vertex buffer! This chunk/entity won't show up\n");
 		clear();
@@ -407,11 +389,7 @@ void Tesselator::draw()
 		glVertexPointer2(3, GL_FLOAT, VertexSizeBytes, 0);
 		glEnableClientState2(GL_VERTEX_ARRAY);
 
-		if (mode == GL_QUADS) {
-			glDrawArrays2(GL_TRIANGLES, 0, vertices);
-		} else {
-			glDrawArrays2(mode, 0, vertices);
-		}
+		glDrawArrays2(mode, 0, vertices); // both the console and the PC draw quads as they are
 
 		glDisableClientState2(GL_VERTEX_ARRAY);
 		if (hasTexture) glDisableClientState2(GL_TEXTURE_COORD_ARRAY);

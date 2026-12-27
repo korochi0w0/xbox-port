@@ -179,9 +179,10 @@ int Commands::run(Level* level, float x, float y, float z, const std::string& li
 	}
 	if (cmd == "locate") {
 		const std::string what = plain(ARG(1)); int lx, lz; char s[64];
-		const int kind = what == "monument" ? 0 : what == "mansion" ? 1 : -1;
+		const int kind = what == "monument" ? 0 : what == "mansion" ? 1 : what == "fortress" ? 2 : what == "endcity" ? 3 : -1;
+		const bool here = level->dimension->id == (kind == 2 ? Dimension::NETHER : kind == 3 ? Dimension::END : Dimension::NORMAL) || (kind < 2 && level->dimension->mayRespawn());
 		float best = 1e9f; int bx = 0, bz = 0;
-		for (int i = 0; kind >= 0 && BigStructures::find(level, kind, i, lx, lz); ++i) { const float d = (lx - x) * (lx - x) + (lz - z) * (lz - z); if (d < best) { best = d; bx = lx; bz = lz; } }
+		for (int i = 0; here && kind >= 0 && LEVEL_WIDTH > 256 && (kind == 2 ? BigStructures::findFortress(level, i, lx, lz) : kind == 3 ? i < 4 && (lx = BigStructures::isles(level->getSeed())[i].x, lz = BigStructures::isles(level->getSeed())[i].z, true) : BigStructures::find(level, kind, i, lx, lz)); ++i) { const float d = (lx - x) * (lx - x) + (lz - z) * (lz - z); if (d < best) { best = d; bx = lx; bz = lz; } }
 		if (best == 1e9f) { said = "Unable to locate any " + ARG(1) + " feature"; return 0; }
 		sprintf(s, "Located %s at %d ~ %d", ARG(1).c_str(), bx, bz); said = s;
 		return 1;

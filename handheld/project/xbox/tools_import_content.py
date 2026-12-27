@@ -287,3 +287,8 @@ fa, fb = tex("blocks/fire_layer_0"), tex("blocks/fire_layer_1")
 im = Image.new("RGBA", (32, 512)); im.paste(fa, (0, 0)); im.paste(fb, (16, 0)); put(im, "misc/fire")
 im = Image.open(os.path.join(root, "data/images/terrain.png")).convert("RGBA")
 im.paste(fa.crop((0, 0, 16, 16)), (240, 16)); im.paste(fb.crop((0, 0, 16, 16)), (240, 32)); put(im, "terrain")
+
+# everything else that moves: the strips side by side, in the order client/renderer/ptexture/StripTexture knows
+im = Image.new("RGBA", (96, 512))
+for x, name in ((0, "portal"), (16, "lava_still"), (32, "magma"), (48, "sea_lantern"), (64, "lava_flow")): im.paste(tex("blocks/" + name), (x, 0))
+put(im, "misc/animated")

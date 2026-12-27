@@ -3,9 +3,11 @@
 #include "Tesselator.h"
 #include "TileRenderer.h"
 #include "../../world/level/Region.h"
+#include "../../world/level/Level.h"
 #include "../../world/level/chunk/LevelChunk.h"
 #include "../../world/level/tile/Tile.h"
 #include "../../util/Mth.h"
+#include <cstring>
 
 bool TerrainMesher::cullFacings = true;
 int TerrainMesher::quadsDrawn = 0, TerrainMesher::quadsSkipped = 0;
@@ -29,6 +31,8 @@ void TerrainMesher::begin(Chunk* chunk) {
 	target = chunk;
 	slice = 0;
 	sawSky = false;
+	solids = 0;
+	memset(solidId, -1, sizeof(solidId));
 	for (int l = 0; l < LAYERS; ++l) { used[l] = false; layers[l].quads.clear(); layers[l].facing.clear(); }
 	chunk->setClean(); // a change from here on makes it dirty again, and it is built once more
 }
@@ -63,15 +67,38 @@ bool TerrainMesher::step() {
 	// Looked up afresh every time: between two frames the world may have let go of a chunk
 	Region region(c.level, c.x - 1, y - 1, c.z - 1, c.x + c.xs + 1, y + 1, c.z + c.zs + 1);
 	unsigned char ids[256], layerOf[256];
+	const LevelChunk* land = c.level->inMemory(c.x >> 4, c.z >> 4);
 	int wanted = 0;
 	for (int z = 0; z < 16; ++z)
 		for (int x = 0; x < 16; ++x) {
-			const int i = z << 4 | x, id = region.getTile(c.x + x, y, c.z + z);
+			const int i = z << 4 | x, id = land ? land->tileAt(x, y, z) : region.getTile(c.x + x, y, c.z + z);
 			ids[i] = (unsigned char)id;
+			signed char& full = solidId[id & 255];
+			if (full < 0) full = id && Tile::tiles[id] && Tile::tiles[id]->isSolidRender();
+			solid[slice << 8 | i] = full;
+			solids += full;
 			if (!id) continue;
 			layerOf[i] = (unsigned char)Tile::tiles[id]->getRenderLayer();
 			wanted |= 1 << layerOf[i];
 		}
+
+	// A full block with full blocks on all sides shows nothing: most of what is under the ground
+	if (wanted && slice > 0 && land && y + 1 < 128) {
+		const unsigned char* here = solid + (slice << 8), * under = here - 256;
+		unsigned char over[256];
+		for (int i = 0; i < 256; ++i) {
+			over[i] = 0;
+			if (!here[i] || !under[i]) continue;
+			const int id = land->tileAt(i & 15, y + 1, i >> 4);
+			signed char& full = solidId[id];
+			if (full < 0) full = id && Tile::tiles[id] && Tile::tiles[id]->isSolidRender();
+			over[i] = full;
+		}
+		for (int z = 1; z < 15; ++z) for (int x = 1; x < 15; ++x) {
+			const int i = z << 4 | x;
+			if (over[i] && here[i - 1] && here[i + 1] && here[i - 16] && here[i + 16] && Tile::tiles[ids[i]]->isCubeShaped()) ids[i] = 0;
+		}
+	}
 
 	if (wanted) {
 		const bool sky = LevelChunk::touchedSky;
@@ -96,6 +123,30 @@ bool TerrainMesher::step() {
 	if (++slice < SLICES) return false;
 	finish();
 	return true;
+}
+
+void TerrainMesher::connect(unsigned char* links) {
+	// fewer than a whole layer of solid blocks can't part two sides
+	memset(links, solids < 256 ? 63 : 0, 6);
+	if (solids < 256 || solids == 4096) return;
+	static unsigned short todo[4096];
+	for (int start = 0; start < 4096; ++start) {
+		if (solid[start]) continue;
+		const int sx = start & 15, sz = start >> 4 & 15, sy = start >> 8;
+		if (sx != 0 && sx != 15 && sy != 0 && sy != 15 && sz != 0 && sz != 15) continue; // only what touches a side counts
+		int n = 0, faces = 0;
+		todo[n++] = start; solid[start] = 1;
+		while (n) {
+			const int i = todo[--n], x = i & 15, z = i >> 4 & 15, y = i >> 8;
+			if (y == 0)  faces |= 1;  else if (!solid[i - 256]) { solid[i - 256] = 1; todo[n++] = i - 256; }
+			if (y == 15) faces |= 2;  else if (!solid[i + 256]) { solid[i + 256] = 1; todo[n++] = i + 256; }
+			if (z == 0)  faces |= 4;  else if (!solid[i - 16])  { solid[i - 16] = 1;  todo[n++] = i - 16; }
+			if (z == 15) faces |= 8;  else if (!solid[i + 16])  { solid[i + 16] = 1;  todo[n++] = i + 16; }
+			if (x == 0)  faces |= 16; else if (!solid[i - 1])   { solid[i - 1] = 1;   todo[n++] = i - 1; }
+			if (x == 15) faces |= 32; else if (!solid[i + 1])   { solid[i + 1] = 1;   todo[n++] = i + 1; }
+		}
+		for (int f = 0; f < 6; ++f) if (faces & 1 << f) links[f] |= faces;
+	}
 }
 
 void TerrainMesher::finish() {
@@ -123,6 +174,7 @@ void TerrainMesher::finish() {
 		}
 		c.setMesh(l, rc, n ? &sorted[0] : NULL, n * sizeof(Quad));
 	}
+	connect(c.links);
 	c.meshDone(sawSky);
 	target = NULL;
 	// one overgrown chunk should not keep its memory for good

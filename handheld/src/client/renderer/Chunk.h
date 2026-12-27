@@ -38,7 +38,7 @@ public:
 
 	RenderChunk& getRenderChunk(int layer);
 
-	bool isEmpty();
+	bool isEmpty() const { return compiled && _empty; }
     void cull(Culler* culler);
 
     void renderBB();
@@ -54,13 +54,16 @@ public:
 	~Chunk();
 	/// Terrain mesh memory in use, all chunks together
 	static int meshBytes;
+	static int changes; // goes up whenever a section gets or loses its mesh
 	static TerrainMesher mesher; // the one chunk being built
 	void setMesh(int layer, const RenderChunk& mesh, const void* data, int bytes);
-	void meshDone(bool sky) { skyLit = sky; compiled = true; }
+	void meshDone(bool sky) { ++changes; skyLit = sky; compiled = true; }
 	bool hasMesh() const { return compiled; }
 #endif
 
 	int x, y, z, xs, ys, zs;
+	unsigned char links[6]; // from each side (down up north south west east) which others show; all of them until it is built
+	unsigned short seenFrom; int seenAt; // for LevelRenderer::cull()
 	bool empty[NumLayers];
 	int xm, ym, zm;
 	float radius;

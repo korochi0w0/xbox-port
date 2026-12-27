@@ -65,6 +65,11 @@ public:
     void tileChanged(int x, int y, int z);
     void setTilesDirty(int x0, int y0, int z0, int x1, int y1, int z1);
 	void cull(Culler* culler, float a);
+#ifdef XBOX
+	/// False for what lies in a section that the last cull() could not see into
+	bool inSight(float x, float y, float z) const;
+	static bool seeThrough; // for the test build: true draws everything in view, hidden or not
+#endif
     void skyColorChanged();
 
 	//void addParticle(ParticleType::Id name, float x, float y, float z, float xa, float ya, float za, int data);
@@ -86,6 +91,15 @@ private:
 	void deleteChunks();
 #ifdef XBOX
 	int nextDirtyChunk(Mob* player) const;
+	void dropUnseen(Mob* player);
+	Chunk* sectionAt(int cx, int cy, int cz) const;
+	std::vector<Chunk*> inView; // near to far, what cull() found
+	struct Step { Chunk* c; unsigned char side, ways; Step(Chunk* c, int side, int ways): c(c), side(side), ways(ways) {} };
+	std::vector<Step> steps;
+	bool walked;                // it went from section to section; otherwise everything in view is in it
+	int cullCount;
+	float lastCull[21];
+	GLuint cloudBuffer; int cloudVertices;
 #endif
 	//void checkQueryResults(int from, int to);
 	__inline int getLinearCoord(int x, int y, int z) {

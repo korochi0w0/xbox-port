@@ -2,193 +2,133 @@
 #include "LightUpdate.h"
 #include "tile/Tile.h"
 
-//LightUpdate::LightUpdate()
-//:
-//	layer(&LightLayer::Sky),
-//	x0(0),
-//	y0(0),
-//	z0(0),
-//	x1(1),
-//	y1(1),
-//	z1(1)
-//{} // for using std::set
+namespace {
+	enum { X = 17, Z = 7, LEVEL = 27, CELL = (1 << LEVEL) - 1 };
+	const int DX[6] = { 0, 0, 0, 0, -1, 1 }, DY[6] = { -1, 1, 0, 0, 0, 0 }, DZ[6] = { 0, 0, -1, 1, 0, 0 };
 
-LightUpdate::LightUpdate(const LightUpdate* t)
-:
-	layer(t->layer),
-	x0(t->x0),
-	y0(t->y0),
-	z0(t->z0),
-	x1(t->x1),
-	y1(t->y1),
-	z1(t->z1)
-{
-
+	/// Looks up chunks, remembering the last one: neighbours are mostly in it too
+	struct Land {
+		Level* level; bool sky; LevelChunk* c;
+		Land(Level* level, bool sky): level(level), sky(sky), c(NULL) {}
+		bool go(int x, int z) {
+			const int xc = x >> 4, zc = z >> 4;
+			if (!c || c->x != xc || c->z != zc) { LevelChunk* n = level->inMemory(xc, zc); if (!n) return false; c = n; }
+			return true;
+		}
+		static int pos(int x, int y, int z) { return (x & 15) << 11 | (z & 15) << 7 | y; }
+		int light(int p) const { return sky ? c->skyLight.get(p) : c->blockLight.get(p); }
+		void set(int p, int l) { if (sky) c->skyLight.set(p, l); else c->blockLight.set(p, l); }
+		int emits(int x, int y, int z) const { return sky ? (y >= c->heightAt(x & 15, z & 15) ? 15 : 0) : Tile::lightEmission[c->tileAt(x & 15, y, z & 15)]; }
+		int stops(int x, int y, int z) const { const int b = Tile::lightBlock[c->tileAt(x & 15, y, z & 15)]; return b ? b : 1; }
+	};
 }
 
-LightUpdate::LightUpdate(const LightUpdate& t)
-:
-	layer(t.layer),
-	x0(t.x0),
-	y0(t.y0),
-	z0(t.z0),
-	x1(t.x1),
-	y1(t.y1),
-	z1(t.z1)
-{
-
+void LightEngine::run() {
+	if (!checks[0].empty()) run(false);
+	if (!checks[1].empty()) run(true);
 }
 
-LightUpdate::LightUpdate(const LightLayer& _layer, int _x0, int _y0, int _z0, int _x1, int _y1, int _z1)
-:
-    layer(&_layer),
-    x0(_x0),
-    y0(_y0),
-    z0(_z0),
-    x1(_x1),
-    y1(_y1),
-    z1(_z1)
-{
+void LightEngine::run(bool sky) {
+	Land at(level, sky), to(level, sky);
+	removed.clear(); added.clear(); lamps.clear();
+	Cells& todo = checks[sky];
+
+	for (unsigned i = 0; i < todo.size(); ++i) {
+		const unsigned cell = todo[i];
+		const int x = cell >> X & 1023, z = cell >> Z & 1023, y = cell & 127;
+		if (!at.go(x, z)) continue;
+		const int p = Land::pos(x, y, z), old = at.light(p), emit = at.emits(x, y, z), stop = at.stops(x, y, z);
+		int target = 0;
+		if (emit < 15 && stop < 15) {
+			for (int d = 0; d < 6; ++d) {
+				const int ny = y + DY[d];
+				if (ny < 0 || ny > 127 || !to.go(x + DX[d], z + DZ[d])) continue;
+				target = Mth::Max(target, to.light(Land::pos(x + DX[d], ny, z + DZ[d])));
+			}
+			target -= stop;
+		}
+		if (emit > target) target = emit;
+		if (target == old) continue;
+		changed(x, y, z);
+		if (target > old) { at.set(p, target); added.push_back(cell); continue; }
+		at.set(p, 0);
+		removed.push_back(cell | old << LEVEL);
+		if (emit) lamps.push_back(cell);
+		for (int d = 0; d < 6; ++d) { // what still shines on it comes back in at the end
+			const int nx = x + DX[d], nz = z + DZ[d], ny = y + DY[d];
+			if (ny >= 0 && ny < 128 && to.go(nx, nz) && to.light(Land::pos(nx, ny, nz)) > 1) added.push_back(nx << X | nz << Z | ny);
+		}
+	}
+	todo.clear();
+
+	for (unsigned i = 0; i < removed.size(); ++i) {
+		const unsigned cell = removed[i];
+		const int x = cell >> X & 1023, z = cell >> Z & 1023, y = cell & 127, had = cell >> LEVEL;
+		for (int d = 0; d < 6; ++d) {
+			const int nx = x + DX[d], nz = z + DZ[d], ny = y + DY[d];
+			if (ny < 0 || ny > 127 || !to.go(nx, nz)) continue;
+			const int p = Land::pos(nx, ny, nz), light = to.light(p);
+			if (light == 0) continue;
+			const unsigned n = nx << X | nz << Z | ny;
+			if (light >= had) { added.push_back(n); continue; }
+			to.set(p, 0);
+			changed(nx, ny, nz);
+			removed.push_back(n | light << LEVEL);
+			if (to.emits(nx, ny, nz)) lamps.push_back(n);
+		}
+	}
+
+	for (unsigned i = 0; i < lamps.size(); ++i) {
+		const int x = lamps[i] >> X & 1023, z = lamps[i] >> Z & 1023, y = lamps[i] & 127;
+		if (!at.go(x, z)) continue;
+		const int p = Land::pos(x, y, z), emit = at.emits(x, y, z);
+		if (at.light(p) < emit) { at.set(p, emit); added.push_back(lamps[i]); }
+	}
+
+	for (unsigned i = 0; i < added.size(); ++i) {
+		const unsigned cell = added[i];
+		const int x = cell >> X & 1023, z = cell >> Z & 1023, y = cell & 127;
+		if (!at.go(x, z)) continue;
+		const int light = at.light(Land::pos(x, y, z));
+		if (light < 2) continue;
+		for (int d = 0; d < 6; ++d) {
+			const int nx = x + DX[d], nz = z + DZ[d], ny = y + DY[d];
+			if (ny < 0 || ny > 127 || nx < 0 || nz < 0 || !to.go(nx, nz)) continue;
+			const int p = Land::pos(nx, ny, nz), have = to.light(p);
+			if (have >= light - 1) continue;
+			const int now = light - to.stops(nx, ny, nz);
+			if (now <= have) continue;
+			to.set(p, now);
+			changed(nx, ny, nz);
+			if (now > 1) added.push_back(nx << X | nz << Z | ny);
+		}
+	}
+	tellRenderer();
+	// a great change should not keep its memory for good
+	if (removed.capacity() > 32768) Cells().swap(removed);
+	if (added.capacity() > 32768) Cells().swap(added);
+	if (todo.capacity() > 32768) Cells().swap(todo);
 }
 
-void LightUpdate::operator=(const LightUpdate* t)
-{
-	layer = t->layer;
-	x0 = t->x0;
-	y0 = t->y0;
-	z0 = t->z0;
-	x1 = t->x1;
-	y1 = t->y1;
-	z1 = t->z1;
+void LightEngine::changed(int x, int y, int z) {
+	const int key = (x >> 4) << 9 | (z >> 4) << 3 | y >> 4;
+	Box* b = NULL;
+	for (int i = (int)boxes.size() - 1; i >= 0 && !b; --i) if (boxes[i].key == key) {
+		b = &boxes[i];
+		if (i != (int)boxes.size() - 1) { std::swap(boxes[i], boxes.back()); b = &boxes.back(); } // the next one is likely here too
+	}
+	if (!b) {
+		if (boxes.size() >= 48) tellRenderer();
+		const Box n = { key, x, y, z, x, y, z };
+		boxes.push_back(n);
+		return;
+	}
+	if (x < b->x0) b->x0 = x; if (x > b->x1) b->x1 = x;
+	if (y < b->y0) b->y0 = y; if (y > b->y1) b->y1 = y;
+	if (z < b->z0) b->z0 = z; if (z > b->z1) b->z1 = z;
 }
 
-void LightUpdate::update(Level* level)
-{
-    int xd = (x1 - x0) + 1;
-    int yd = (y1 - y0) + 1;
-    int zd = (z1 - z0) + 1;
-    int size = xd * yd * zd;
-    if (size > 16 * 16 * 128) {
-        //System.out.println("Light too large, skipping!");
-        return;
-    }
-
-
-    int lastxc = 0;
-    int lastzc = 0;
-    bool hasLast = false;
-    bool lastOk = false;
-
-    for (int x = x0; x <= x1; x++)
-        for (int z = z0; z <= z1; z++) {
-            int xc = x >> 4;
-            int zc = z >> 4;
-            bool ok = false;
-
-            if (hasLast && xc == lastxc && zc == lastzc) {
-                ok = lastOk;
-            } else {
-                ok = level->hasChunksAt(x, 0, z, 1);
-                if (ok) {
-                    LevelChunk* lc = level->getChunk(x >> 4, z >> 4);
-                    if (lc->isEmpty()) ok = false;
-                }
-                lastOk = ok;
-                lastxc = xc;
-                lastzc = zc;
-            }
-
-            if (ok) {
-
-                if (y0 < 0) y0 = 0;
-                if (y1 >= Level::DEPTH) y1 = Level::DEPTH - 1;
-
-                for (int y = y0; y <= y1; y++) {
-                    int old = level->getBrightness(*layer, x, y, z);
-
-                    int target = 0;
-                    int tile = level->getTile(x, y, z);
-                    int block = Tile::lightBlock[tile];
-                    if (block == 0) block = 1;
-                    int emit = 0;
-                    if (layer == &LightLayer::Sky) {
-                        if (level->isSkyLit(x, y, z)) emit = 15;
-                    } else if (layer == &LightLayer::Block) {
-                        emit = Tile::lightEmission[tile];
-                    }
-
-                    if (block >= 15 && emit == 0) {
-                        target = 0;
-                    } else {
-
-                        int d0 = level->getBrightness(*layer, x - 1, y, z);
-                        int d1 = level->getBrightness(*layer, x + 1, y, z);
-                        int d2 = level->getBrightness(*layer, x, y - 1, z);
-                        int d3 = level->getBrightness(*layer, x, y + 1, z);
-                        int d4 = level->getBrightness(*layer, x, y, z - 1);
-                        int d5 = level->getBrightness(*layer, x, y, z + 1);
-
-                        target = d0;
-                        if (d1 > target) target = d1;
-                        if (d2 > target) target = d2;
-                        if (d3 > target) target = d3;
-                        if (d4 > target) target = d4;
-                        if (d5 > target) target = d5;
-                        target -= block;
-                        if (target < 0) target = 0;
-
-                        if (emit > target) target = emit;
-                    }
-
-
-                    if (old != target) {
-                        level->setBrightness(*layer, x, y, z, target);
-                        int t = target - 1;
-                        if (t < 0) t = 0;
-                        level->updateLightIfOtherThan(*layer, x - 1, y, z, t);
-                        level->updateLightIfOtherThan(*layer, x, y - 1, z, t);
-                        level->updateLightIfOtherThan(*layer, x, y, z - 1, t);
-
-                        if (x + 1 >= x1) level->updateLightIfOtherThan(*layer, x + 1, y, z, t);
-                        if (y + 1 >= y1) level->updateLightIfOtherThan(*layer, x, y + 1, z, t);
-                        if (z + 1 >= z1) level->updateLightIfOtherThan(*layer, x, y, z + 1, t);
-                    }
-                }
-            }
-        }
-}
-
-bool LightUpdate::expandToContain(int _x0, int _y0, int _z0, int _x1, int _y1, int _z1) {
-    if (_x0 >= x0 && _y0 >= y0 && _z0 >= z0 && _x1 <= x1 && _y1 <= y1 && _z1 <= z1) return true;
-
-    int r = 1;
-    if (_x0 >= x0 - r && _y0 >= y0 - r && _z0 >= z0 - r && _x1 <= x1 + r && _y1 <= y1 + r && _z1 <= z1 + r) {
-        int xs = x1 - x0;
-        int ys = y1 - y0;
-        int zs = z1 - z0;
-
-        if (_x0 > x0) _x0 = x0;
-        if (_y0 > y0) _y0 = y0;
-        if (_z0 > z0) _z0 = z0;
-        if (_x1 < x1) _x1 = x1;
-        if (_y1 < y1) _y1 = y1;
-        if (_z1 < z1) _z1 = z1;
-
-        int _xs = _x1 - _x0;
-        int _ys = _y1 - _y0;
-        int _zs = _z1 - _z0;
-
-        int os = xs * ys * zs;
-        int ns = _xs * _ys * _zs;
-        if (ns - os <= 2) {
-            x0 = _x0;
-            y0 = _y0;
-            z0 = _z0;
-            x1 = _x1;
-            y1 = _y1;
-            z1 = _z1;
-            return true;
-        }
-    }
-    return false;
+void LightEngine::tellRenderer() {
+	for (unsigned i = 0; i < boxes.size(); ++i) { const Box& b = boxes[i]; level->setTilesDirty(b.x0, b.y0, b.z0, b.x1, b.y1, b.z1); }
+	boxes.clear();
 }

@@ -10,7 +10,6 @@
 #include "../LevelConstants.h"
 #include "../../entity/player/Player.h"
 #include "../../../platform/time.h"
-#include "../tile/entity/TileEntity.h"
 
 /**
  * Holds CHUNK_SLOTS x CHUNK_SLOTS chunks. A world of that size is all in memory,
@@ -29,7 +28,6 @@ public:
 		level(level_),
 		storage(storage_),
 		source(source_),
-		remote(false),
 		wait(0),
 		making(NULL),
 		tidyAt(0)
@@ -52,6 +50,7 @@ public:
 	static bool fits(int x, int z) {
 		return x >= 0 && z >= 0 && x < CHUNK_CACHE_WIDTH && z < CHUNK_CACHE_WIDTH;
 	}
+	LevelChunk* const* table() const { return chunks; }
 	struct Stats { int n; float sum, worst; void add(float t) { sum += t; if (t > worst) worst = t; } };
 	static Stats& stats() { static Stats s = { 0, 0, 0 }; return s; }
 	static bool streaming() { return CHUNK_CACHE_WIDTH > CHUNK_SLOTS; }
@@ -77,19 +76,6 @@ public:
 		return streaming() ? emptyChunk : fetch(x, z);
 	}
 
-	/// Another console keeps this land and sends it over: nothing is made or loaded here
-	bool remote;
-	void put(LevelChunk* c) {
-		if (!fits(c->x, c->z)) { delete c; return; }
-		if (LevelChunk* old = chunks[slotOf(c->x, c->z)]) { // what stood in the one that makes room
-			for (unsigned i = 0; i < level->entities.size(); ++i) { Entity* e = level->entities[i]; if (e->inChunk && e->xChunk == old->x && e->zChunk == old->z) e->inChunk = false; }
-			TileEntityList kept;
-			for (unsigned i = 0; i < level->tileEntities.size(); ++i) { TileEntity* t = level->tileEntities[i]; if (t->x >> 4 != old->x || t->z >> 4 != old->z) kept.push_back(t); else delete t; }
-			level->tileEntities.swap(kept);
-		}
-		clearSlot(c->x, c->z);
-		install(c, true);
-	}
 	/// Loads or makes the chunk now
 	void ensure(int x, int z) { if (fits(x, z) && !peek(x, z)) fetch(x, z); }
 
@@ -138,7 +124,6 @@ private:
 
 	/// Loads or makes a chunk, whole, now
 	LevelChunk* fetch(int x, int z) {
-		if (remote) return emptyChunk;
 		clearSlot(x, z);
 		LevelChunk* c = storage ? storage->load(level, x, z) : NULL;
 		const bool fromDisk = c != NULL;
@@ -190,10 +175,10 @@ private:
 	 * A chunk next to the player can't wait and is made whole.
 	 */
 	void stream() {
-		if (level->players.empty() || remote) return;
+		if (level->players.empty()) return;
 		Player* p = level->players[0];
-		const int xc = Mth::floor(p->x / 16), zc = Mth::floor(p->z / 16);
-		loadAround(xc, zc, 2);
+		loadAround(Mth::floor(p->x / 16), Mth::floor(p->z / 16), 2);
+		const int xc = Mth::floor(focus(p->x) / 16), zc = Mth::floor(focus(p->z) / 16);
 		if (wait > 0) { --wait; return; }
 
 		const float t = getTimeS();
@@ -228,6 +213,14 @@ private:
 		else making = source->beginChunk(bx, bz);
 		++stats().n;
 		spent(t);
+	}
+
+	/// The dragon goes all around its island, and so should its land: near it the middle of what is loaded lags behind the player
+	float focus(float at) const {
+		if (level->dimension->id != Dimension::END) return at;
+		const float c = LEVEL_WIDTH / 2.0f, d = at - c, far_ = Mth::abs(d);
+		const float f = far_ <= 40 ? far_ : far_ <= 84 ? 40 : far_ >= 128 ? far_ : 40 + (far_ - 84) * 2;
+		return c + (d < 0 ? -f : f);
 	}
 
 	void growAll(int x, int z) { for (int i = 3; i >= 0; --i) toGrow.push_back(std::make_pair(x - (i & 1), z - (i >> 1))); }

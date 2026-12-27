@@ -123,7 +123,6 @@ public:
     int viewDistance;
     bool bobView;
 	bool showFps;
-	bool online; // others may join over the local network
     bool anaglyph3d;
     bool limitFramerate;
     bool fancyGraphics;

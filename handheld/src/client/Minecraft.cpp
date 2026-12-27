@@ -1,6 +1,6 @@
 #include "Minecraft.h"
-#include "../network/LinkPlay.h"
-#include "gui/console/MenuScreens.h"
+#include "../world/level/dimension/OtherDimensions.h"
+#include "../world/level/tile/JavaTiles.h"
 #include "../world/level/MapStore.h"
 
 #if defined(APPLE_DEMO_PROMOTION) || defined(XBOX)
@@ -338,7 +338,7 @@ void Minecraft::setLevel(Level* level, const std::string& message /* ="" */, Loc
 /// Saves and unloads the current dimension, then loads the other through the
 /// normal level path. Only one is ever in memory: the block data alone is 20 MB.
 void Minecraft::_changeDimension(int target) {
-	if (!level || !player || isGeneratingLevel || level->isClientSide || level->guest) return;
+	if (!level || !player || isGeneratingLevel || level->isClientSide) return;
 	if (level->dimension->id == target) return;
 	LOGI("Dimension %d -> %d\n", level->dimension->id, target);
 
@@ -353,7 +353,6 @@ void Minecraft::_changeDimension(int target) {
 	level->saveLevelData();
 	level->getChunkSource()->saveAll(true);
 	level->saveGame();
-	Link::levelGone();
 
 	const std::string name = level->getLevelData()->getLevelName();
 	LevelSettings settings(level->getSeed(), level->getLevelData()->getGameType());
@@ -375,44 +374,8 @@ void Minecraft::_changeDimension(int target) {
 	setScreen(new ProgressScreen());
 }
 
-void Minecraft::requestDimension(int dimension) {
-	if (level && level->guest) { gui.displayClientMessage("The host has to go first."); if (player) player->blockPortal(); return; }
-	_pendingDimension = dimension; _hasPendingDimension = true;
-}
-
-void Minecraft::dropLevel() {
-	setScreen(NULL);
-	if (!level) return;
-	cameraTargetPlayer = NULL;
-	hitResult = HitResult();
-	levelRenderer->setLevel(NULL);
-	particleEngine->setLevel(NULL);
-	MobFactory::clearStaticTestMobs();
-	delete level->getLevelStorage();
-	delete level;
-	level = NULL;
-	player = NULL;
-}
-
-void Minecraft::takeLevel(Level* next) {
-	_levelId = "";
-	MapStore::forget();
-	_travelTo = NOT_TRAVELLING;
-	_hasPendingDimension = false;
-	level = next;
-	setLevel(next, "");
-	setIsCreativeMode(next->getLevelData()->getGameType() == GameType::Creative);
-	_running = true;
-	setScreen(new ProgressScreen());
-}
-
-void Minecraft::breakSeen(int x, int y, int z, int tile, int data) {
-	soundEngine->play(Tile::tiles[tile]->soundType->getBreakSound(), x + 0.5f, y + 0.5f, z + 0.5f, (Tile::tiles[tile]->soundType->getVolume() + 1) / 2, Tile::tiles[tile]->soundType->getPitch() * 0.8f);
-	level->addParticles(PARTICLETYPE(blockcrack), 30, x + 0.5f, y + 0.5f, z + 0.5f, 0.25f, 0.25f, 0.25f, 0.05f, tile | data << 12);
-}
-
 void Minecraft::saveNow() {
-	if (!level || level->guest || level->isClientSide || isGeneratingLevel) return;
+	if (!level || level->isClientSide || isGeneratingLevel) return;
 	level->saveGame();
 	level->getChunkSource()->saveAll(true);
 #ifdef NXDK
@@ -426,8 +389,7 @@ void Minecraft::leaveGame(bool renameLevel /*=false*/, bool discard /*=false*/)
         return;
     
 	isGeneratingLevel = false;
-	Link::close();
-	bool saveLevel = level && !level->guest && (!level->isClientSide || renameLevel);
+	bool saveLevel = level && (!level->isClientSide || renameLevel);
 
 	raknetInstance->disconnect();
 	if (saveLevel && !discard) {
@@ -470,7 +432,7 @@ void Minecraft::leaveGame(bool renameLevel /*=false*/, bool discard /*=false*/)
 }
 
 /// Blocks in the overworld for one in the Nether
-static float netherScale(Level* level) { return level->getLevelData()->getWorldChunks() / (float)CHUNK_SLOTS; }
+static float netherScale(Level* level) { return level->getLevelData()->getWorldChunks() / (float)level->getLevelData()->chunksOf(Dimension::NETHER); }
 
 Pos Minecraft::_arrivalPoint() {
 	LevelData* data = level->getLevelData();
@@ -479,13 +441,14 @@ Pos Minecraft::_arrivalPoint() {
 	p.set(data->getXSpawn(), data->getYSpawn(), data->getZSpawn());
 	CompoundTag* tag = data->getLoadedPlayerTag();
 	if (!tag) return p;
+	if (_travelTo == Dimension::END) return Pos(EndDimension::center(), 64, EndDimension::center()); // everything there is around the island in the middle
 	if (_travelTo != NOT_TRAVELLING && _travelFrom == Dimension::END) {
 		if (tag->contains("SpawnX")) p.set(tag->getInt("SpawnX"), 64, tag->getInt("SpawnZ"));
 		return p;
 	}
 	if (tag->contains("Pos", Tag::TAG_List)) {
 		ListTag* pos = tag->getList("Pos");
-		const float k = _travelTo != NOT_TRAVELLING ? netherScale(level) : 1;
+		const float k = _travelTo == Dimension::NORMAL ? netherScale(level) : _travelTo == Dimension::NETHER ? 1 / netherScale(level) : 1;
 		p.set((int)(pos->getFloat(0) * k), 64, (int)(pos->getFloat(2) * k));
 	}
 	return p;
@@ -494,13 +457,6 @@ Pos Minecraft::_arrivalPoint() {
 void Minecraft::prepareLevel(const std::string& title) {
 	LOGI("status: 1\n");
 	progressStageStatusId = 1;
-	if (level->guest) { // the host sends the land; it is put in place by Link::pump
-		for (int p; (p = Link::landed()) < 100; CThread::sleep(20)) progressStagePercentage = p;
-		progressStagePercentage = -1;
-		level->prepare();
-		progressStageStatusId = 0;
-		return;
-	}
 
 	Stopwatch A, B, C, D;
 	A.start();
@@ -592,8 +548,6 @@ void Minecraft::update() {
 	//	}
 	//}
 
-	Link::pump(this);
-	if (Link::guests() || Link::isGuest()) pause = false; // the others go on
 	if (pause && level != NULL) {
 		float lastA = timer.a;
 		timer.advanceTime();
@@ -656,14 +610,6 @@ void Minecraft::tick(int nTick, int maxTick) {
 		_hasPendingDimension = false;
 		_changeDimension(_pendingDimension);
 	}
-	{
-		std::string why;
-		if (mayLeaveLevel() && Link::lost(why)) {
-			leaveGame();
-			setScreen(new ConsoleDialog("System Link", why, ConsoleDialog::options("OK"), [this](int) { screenChooser.setScreen(SCREEN_STARTMENU); }));
-			return;
-		}
-	}
 	if (missTime > 0) missTime--;
 #ifdef XBOX
 	soundEngine->tick();
@@ -721,7 +667,7 @@ void Minecraft::tick(int nTick, int maxTick) {
 			levelRenderer->tick();
 #endif
 			level->difficulty = options.difficulty;
-			if (level->guest) { level->difficulty = Link::difficulty(); level->isClientSide = true; } // the copy; the player himself is another matter, see Level::tick
+			if (level->isClientSide) level->difficulty = Difficulty::EASY;
 
 			TIMER_POP_PUSH("level");
 			level->tickEntities();
@@ -731,8 +677,6 @@ void Minecraft::tick(int nTick, int maxTick) {
 			if (player) {
 				level->animateTick(Mth::floor(player->x), Mth::floor(player->y), Mth::floor(player->z));
 			}
-			if (level->guest) level->isClientSide = false;
-			Link::tick(this);
 #endif
 		}
 	}
@@ -1354,6 +1298,15 @@ void Minecraft::init()
 	textures->addDynamicTexture(new WaterSideTexture());
 	textures->addDynamicTexture(new FireTexture(platform(), 0));
 	textures->addDynamicTexture(new FireTexture(platform(), 1));
+	{
+		const TextureData strips = platform()->loadTexture("misc/animated.png", true);
+		textures->addDynamicTexture(new StripTexture(strips, StripTexture::PORTAL, Tile::portalTile->tex));
+		textures->addDynamicTexture(new StripTexture(strips, StripTexture::LAVA, Tile::lava->tex));
+		textures->addDynamicTexture(new StripTexture(strips, StripTexture::LAVA_FLOW, Tile::lava->tex + 1));
+		textures->addDynamicTexture(new StripTexture(strips, StripTexture::MAGMA, Tile::tiles[JavaId::MAGMA]->tex));
+		textures->addDynamicTexture(new StripTexture(strips, StripTexture::SEA_LANTERN, Tile::tiles[JavaId::SEA_LANTERN]->tex));
+		delete[] strips.data;
+	}
 	gui.texturesLoaded(textures);
 
 	XSTEP("levelRenderer");
@@ -1539,7 +1492,6 @@ bool Minecraft::joinMultiplayer( const PingedCompatibleServer& server )
 }
 
 void Minecraft::hostMultiplayer(int port) {
-    Link::host(this);
     // Tear down last instance
     raknetInstance->disconnect();
     delete netCallback;
@@ -1601,7 +1553,6 @@ void Minecraft::_levelGenerated()
 
 	if (player) {
 		player->input = inputHolder->getMoveInput();
-		if (level->guest) player->entityId = Link::myId();
 	}
 
 	if (levelRenderer != NULL) levelRenderer->setLevel(level);
@@ -1612,9 +1563,14 @@ void Minecraft::_levelGenerated()
 #endif
 
 	level->validateSpawn();
+	// loading keeps him inside this land's edges, but the place he left can be further out than the Nether is wide
+	float leftX = 0, leftZ = 0;
+	bool left = false;
+	if (CompoundTag* tag = _travelTo != NOT_TRAVELLING ? level->getLevelData()->getLoadedPlayerTag() : NULL)
+		if (tag->contains("Pos", Tag::TAG_List)) { ListTag* pos = tag->getList("Pos"); leftX = pos->getFloat(0); leftZ = pos->getFloat(2); left = true; }
 	level->loadPlayer(player, true);
 	// if we are client side, we trust the server to have given us a correct position
-	if (player && !level->isClientSide && !level->guest) {
+	if (player && !level->isClientSide) {
 		if (_travelTo != NOT_TRAVELLING) {
 			if (_travelTo == Dimension::NORMAL && _travelFrom == Dimension::END) {
 				// back from the End, or from dying: to bed, or the spawn point
@@ -1625,7 +1581,7 @@ void Minecraft::_levelGenerated()
 			{
 				if (_travelTo != Dimension::END && _travelFrom != Dimension::END) {
 					const float k = _travelTo == Dimension::NORMAL ? netherScale(level) : 1 / netherScale(level);
-					player->setPos(player->x * k, player->y, player->z * k);
+					player->setPos((left ? leftX : player->x) * k, player->y, (left ? leftZ : player->z) * k);
 				}
 				StructureBuilder::arrive(level, player, _travelFrom);
 			}
@@ -1641,7 +1597,6 @@ void Minecraft::_levelGenerated()
 	if (raknetInstance->isServer())
 		raknetInstance->announceServer(user->name);
 
-	Link::levelReady(this);
 	if (netCallback) {
 		netCallback->levelGenerated(level);
 	}
@@ -1697,7 +1652,7 @@ void Minecraft::respawnPlayer() {
 	//
 	//LOGI("Has entity? %d, %d\n", level->getEntity(player->entityId), slowCheck);
 
-	if (!level->isClientSide && !level->guest && !level->dimension->mayRespawn()) {
+	if (!level->isClientSide && !level->dimension->mayRespawn()) {
 		requestDimension(Dimension::NORMAL);
 		return;
 	}

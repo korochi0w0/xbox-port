@@ -78,7 +78,6 @@ public:
     virtual void playerTouch(Player* player);
 	/// What its rider wants: sideways, forwards, jump. And how high the rider sits
 	virtual void steer(Player* player, float xa, float ya, bool jump) {}
-	virtual void setRider(int id) {}
 	virtual float seat() { return bbHeight * 0.75f; }
 
     virtual void push(Entity* e);
@@ -118,9 +117,6 @@ public:
 	virtual bool save(CompoundTag* entityTag);
 	virtual void saveWithoutId(CompoundTag* entityTag);
 	virtual bool load(CompoundTag* entityTag);
-	/// Only what is its own: no place, no speed
-	void details(CompoundTag* tag) { addAdditonalSaveData(tag); }
-	void setDetails(CompoundTag* tag) { readAdditionalSaveData(tag); }
 	virtual SynchedEntityData* getEntityData();
 	virtual const SynchedEntityData* getEntityData() const;
 

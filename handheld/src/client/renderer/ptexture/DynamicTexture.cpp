@@ -11,7 +11,7 @@
 //
 DynamicTexture::DynamicTexture(int tex_)
 :   tex(tex_),
-	replicate(1)
+	replicate(1), size(16), fresh(true)
 {
 	memset(pixels, 0, 16*16*4);
 }
@@ -223,5 +223,42 @@ FireTexture::FireTexture(AppPlatform* platform, int which)
 
 void FireTexture::tick() {
 	at = (at + 1) & 63;
+	fresh = !(at & 1);
 	if (frames) memcpy(pixels, frames + (at >> 1) * 1024, 1024);
+}
+
+//
+// StripTexture
+//
+static const struct { int x, size, frames, ticks; } STRIPS[StripTexture::KINDS] = { { 0, 16, 32, 1 }, { 16, 16, 20, 2 }, { 32, 16, 3, 8 }, { 48, 16, 5, 5 }, { 64, 32, 16, 3 } };
+
+StripTexture::StripTexture(const TextureData& sheet, Kind kind, int slot)
+:	DynamicTexture(slot), frames(NULL), shown(pixels), kind(kind), count(STRIPS[kind].frames), time(-1)
+{
+	size = STRIPS[kind].size;
+	const int row = size * 4, rows = size * count;
+	if (!sheet.data || sheet.w < STRIPS[kind].x + size || sheet.h < rows) return;
+	frames = new unsigned char[row * rows];
+	for (int y = 0; y < rows; ++y) memcpy(frames + y * row, sheet.data + (y * sheet.w + STRIPS[kind].x) * 4, row);
+}
+
+void StripTexture::tick() {
+	fresh = false;
+	if (!frames) return;
+	const int ticks = STRIPS[kind].ticks, bytes = size * size * 4;
+	++time;
+	if (kind == MAGMA) { // glides from one picture to the next
+		if (time % 2) return;
+		const int from = time / ticks % count, to = (from + 1) % count, part = time % ticks;
+		const unsigned char* a = frames + from * bytes, * b = frames + to * bytes;
+		for (int i = 0; i < bytes; ++i) pixels[i] = (unsigned char)((a[i] * (ticks - part) + b[i] * part) / ticks);
+		fresh = true;
+		return;
+	}
+	if (time % ticks) return;
+	int f = time / ticks;
+	if (kind == LAVA) { f %= 38; if (f > 19) f = 38 - f; } // there and back
+	else f %= count;
+	shown = frames + f * bytes;
+	fresh = true;
 }

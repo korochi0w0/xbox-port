@@ -120,7 +120,8 @@ void EndPortalTile::animateTick(Level* level, int x, int y, int z, Random* rando
 }
 
 int EndPortalFrameTile::getTexture(int face, int data) {
-	if (face == 1) return (data & EYE) ? tex + 16 : tex;
+	if (box == 1) return tex + 16; // the eye, drawn on top of the frame's picture there
+	if (face == 1) return tex;
 	if (face == 0) return Tile::whiteStone->tex;
 	return tex + 1;
 }

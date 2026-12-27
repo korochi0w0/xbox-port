@@ -92,9 +92,11 @@ public:
 	/// Width of the overworld; saves from before it could be larger say nothing
 	int			getWorldChunks() const { return worldChunks; }
 	void		setWorldChunks(int n) { worldChunks = n; }
+	/// The width of a dimension of this world
+	int			chunksOf(int dimension) const { return dimension == Dimension::NETHER ? netherChunks : dimension == Dimension::END ? endChunks : worldChunks; }
+	void		setChunksOf(int nether, int end) { netherChunks = nether; endChunks = end; }
 	void		setSpawnMobs(bool doSpawn);
 	bool		rule(int r) const { return (rules >> r & 1) != 0; }
-	int			getRules() const { return rules; }
 	void		setRule(int r, bool on) { rules = on ? rules | 1 << r : rules & ~(1 << r); }
 	/// 0 small, 1 medium, 2 large
 	int			getBiomeScale() const { return rules >> GameRule::BIOME_SCALE & 3; }
@@ -117,7 +119,7 @@ private:
 	CompoundTag* loadedPlayerTag;
 	int dimension;
 	int worldFlags;
-	int worldChunks;
+	int worldChunks, netherChunks, endChunks;
 	int rules;
 	long dayOffset;
 	int gameType;

@@ -5,7 +5,6 @@ OUTPUT_DIR = bin
 GEN_XISO   = minecraft_xbox.iso
 NXDK_CXX   = y
 NXDK_SDL   = y
-NXDK_NET   = y
 
 ifeq ($(NXDK_DIR),)
 $(error Set NXDK_DIR to your nxdk checkout, e.g.  make NXDK_DIR=$$HOME/nxdk)
@@ -36,7 +35,6 @@ main.exe: $(PBGL_LIB)
 assets: $(OUTPUT_DIR) $(OUTPUT_DIR)/data/sound/sounds.bin
 	@mkdir -p $(OUTPUT_DIR)/data/sound
 	@cp -r ../../data/images ../../data/lang ../../data/texts $(OUTPUT_DIR)/data/
-	@cp ../../data/structures.bin $(OUTPUT_DIR)/data/
 
 # made once by tools_import_sounds.py; 120 MB, most of it music
 $(OUTPUT_DIR)/data/sound/sounds.bin: ../../data/sound/sounds.bin

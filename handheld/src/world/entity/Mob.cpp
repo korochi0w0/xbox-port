@@ -92,11 +92,9 @@ Mob::Mob(Level* level)
 	this->footSize = 0.5f;
 }
 
-#include "../../network/LinkPlay.h"
 int Mob::hurtKind = Mob::HURT_PLAIN;
 
 void Mob::addEffect(int id, int ticks, int level) {
-	if (this->level->linked && isPlayer()) Link::effect((Player*)this, id, ticks, level);
 	if (level <= 0 || ticks <= 0 || (isUndead() && (id == MobEffect::POISON || id == MobEffect::REGENERATION))) return;
 	for (unsigned i = 0; i < effectList.size(); ++i) {
 		MobEffect& e = effectList[i];
@@ -465,7 +463,6 @@ void Mob::heal( int heal )
 
 bool Mob::hurt( Entity* source, int dmg )
 {
-	if (level->guest && !Link::mine(this)) { Link::hurtThem(this, dmg); return false; }
 	if (level->isClientSide) return false;
 	noActionTime = 0;
 	if (health <= 0) return false;
@@ -850,7 +847,7 @@ void Mob::aiStep()
 	float normalAirControllSpeed = flyingSpeed;
 	walkingSpeed *= getWalkingSpeedModifier();
 	flyingSpeed  *= getWalkingSpeedModifier();
-	if (!interpolateOnly()) travel(xxa, yya); // a puppet goes where the host puts it
+	travel(xxa, yya);
 	walkingSpeed = normalSpeed;
 	flyingSpeed = normalAirControllSpeed;
 

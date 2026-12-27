@@ -7,6 +7,9 @@ const int LEVEL_HEIGHT = 128;
 const int CHUNK_SLOTS = 16;
 /// Width of a new overworld (864 blocks); older saves and the other dimensions are 16
 const int BIG_WORLD_CHUNKS = 54;
+/// Its Nether, half as wide each way, and its End with the outer islands. A Nether or End that exists keeps its size
+const int BIG_NETHER_CHUNKS = 27;
+const int BIG_END_CHUNKS = 54;
 
 // Size of the world being played, see setWorldChunks()
 extern int CHUNK_CACHE_WIDTH; // in chunks

@@ -1,5 +1,4 @@
 #include "GameMode.h"
-#include "../../network/LinkPlay.h"
 #include "../Minecraft.h"
 #include "../../network/packet/UseItemPacket.h"
 #include "../../network/packet/PlayerActionPacket.h"
@@ -33,8 +32,6 @@ Player* GameMode::createPlayer(Level* level) {
 
 /*virtual*/
 bool GameMode::interact(Player* player, Entity* entity) {
-    bool done = false;
-    if (player == minecraft->player && Link::interact(player, entity, done)) return done;
     return player->interact(entity);
 }
 
@@ -44,7 +41,6 @@ void GameMode::attack(Player* player, Entity* entity) {
 		return;
 	if (minecraft->level->adventureSettings.noPvM && entity->isMob())
 		return;
-    if (Link::attack(entity)) return;
     player->attack(entity);
 }
 
@@ -74,7 +70,6 @@ bool GameMode::destroyBlock(int x, int y, int z, int face) {
 	int data = level->getData(x, y, z);
     bool changed = level->setTile(x, y, z, 0);
     if (changed) {
-		if (level->linked) Link::broke(level, x, y, z, oldTile->id, data);
 #ifndef STANDALONE_SERVER
         minecraft->soundEngine->play(oldTile->soundType->getBreakSound(), x + 0.5f, y + 0.5f, z + 0.5f, (oldTile->soundType->getVolume() + 1) / 2, oldTile->soundType->getPitch() * 0.8f);
 #endif
@@ -98,7 +93,6 @@ bool GameMode::useItemOn(Player* player, Level* level, ItemInstance* item, int x
 		UseItemPacket packet(x, y, z, face, item, player->entityId, clickX, clickY, clickZ);
 		minecraft->raknetInstance->send(packet);
 	}
-    if (level->guest) Link::touched(x, y, z);
     int t = level->getTile(x, y, z);
 	if (t == Tile::invisible_bedrock->id) return false;
     if (t > 0 && Tile::tiles[t]->use(level, x, y, z, player))
@@ -118,7 +112,6 @@ bool GameMode::useItemOn(Player* player, Level* level, ItemInstance* item, int x
 }
 
 bool GameMode::useItem( Player* player, Level* level, ItemInstance* item ) {
-	if (Link::use(player, item->id)) { player->swing(); return false; }
 	int oldCount = item->count;
 	ItemInstance keep(*item);
 	const int slot = Inventory::MAX_SELECTION_SIZE + player->inventory->selected;
@@ -162,8 +155,7 @@ void GameMode::releaseUsingItem(Player* player){
 		PlayerActionPacket packet(PlayerActionPacket::RELEASE_USE_ITEM,  0, 0, 0, 0, player->entityId);
 		minecraft->raknetInstance->send(packet);
 	}
-	if (Link::release(player)) player->stopUsingItem();
-	else player->releaseUsingItem();
+	player->releaseUsingItem();
 }
 
 void GameMode::tick() {

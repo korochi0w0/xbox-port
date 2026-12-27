@@ -185,13 +185,13 @@ void Textures::tick(bool uploadToGraphicsCard)
 		DynamicTexture* tex = dynamicTextures[i];
 		tex->tick();
 
-        if (uploadToGraphicsCard) {
+        if (uploadToGraphicsCard && tex->fresh) {
             tex->bindTexture(this);
 		    for (int xx = 0; xx < tex->replicate; xx++)
 		    for (int yy = 0; yy < tex->replicate; yy++) {
 			    glTexSubImage2D2(GL_TEXTURE_2D, 0, tex->tex % 16 * 16 + xx * 16,
-				    tex->tex / 16 * 16 + yy * 16, 16, 16,
-				    GL_RGBA, GL_UNSIGNED_BYTE, tex->pixels);
+				    tex->tex / 16 * 16 + yy * 16, tex->size, tex->size,
+				    GL_RGBA, GL_UNSIGNED_BYTE, tex->image());
 		    }
         }
 	}

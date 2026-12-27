@@ -7,6 +7,7 @@
 #include "../../world/level/Region.h"
 #include "../../world/level/chunk/LevelChunk.h"
 #include "../../util/Mth.h"
+#include <cstring>
 //#include "../../platform/time.h"
 
 /*static*/ int Chunk::updates = 0;
@@ -23,6 +24,7 @@ Chunk::Chunk( Level* level_, int x, int y, int z, int size, int lists_, GLuint* 
 	dirty(false),
 	occlusion_visible(true),
 	occlusion_querying(false),
+	seenFrom(0), seenAt(-1),
 	lists(lists_),
 	vboBuffers(ptrBuf),
 	bb(0,0,0,1,1,1),
@@ -210,6 +212,7 @@ float Chunk::squishedDistanceToSqr( const Entity* player ) const
 
 #ifdef XBOX
 int Chunk::meshBytes = 0;
+int Chunk::changes = 0;
 
 TerrainMesher Chunk::mesher;
 
@@ -242,8 +245,10 @@ void Chunk::setMeshBytes(int layer, int bytes) {
 void Chunk::reset()
 {
 	asleep = false;
+	memset(links, 63, sizeof(links));
 #ifdef XBOX
 	mesher.cancel(this);
+	++changes;
 	for (int i = 0; i < NumLayers; i++) setMeshBytes(i, 0);
 #endif
 	for (int i = 0; i < NumLayers; i++) {
@@ -281,13 +286,6 @@ void Chunk::cull( Culler* culler )
 void Chunk::renderBB()
 {
 	//glCallList(lists + 2);
-}
-
-bool Chunk::isEmpty()
-{
-	return compiled && _empty;//empty[0] && empty[1] && empty[2];
-//	if (!compiled) return false;
-//	return empty[0] && empty[1];
 }
 
 void Chunk::setDirty()

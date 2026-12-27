@@ -1,4 +1,5 @@
 #include "LevelData.h"
+#include "../LevelConstants.h"
 
 LevelData::LevelData()
 :	xSpawn(128),
@@ -11,7 +12,7 @@ LevelData::LevelData()
 	time(0),
 	dimension(Dimension::NORMAL),
 	worldFlags(0),
-	worldChunks(16),
+	worldChunks(16), netherChunks(16), endChunks(16),
 	rules(GameRule::DEFAULTS),
 	dayOffset(0),
 	playerDataVersion(-1),
@@ -34,7 +35,7 @@ LevelData::LevelData( const LevelSettings& settings, const std::string& levelNam
 	time(0),
 	dimension(Dimension::NORMAL),
 	worldFlags(BIG_STRUCTURES),
-	worldChunks(16),
+	worldChunks(16), netherChunks(16), endChunks(16),
 	rules(settings.getRules()),
 	dayOffset(0),
 	playerDataVersion(-1),
@@ -52,7 +53,7 @@ LevelData::LevelData( const LevelSettings& settings, const std::string& levelNam
 LevelData::LevelData( CompoundTag* tag )
 :	dimension(Dimension::NORMAL),
 	worldFlags(0),
-	worldChunks(16),
+	worldChunks(16), netherChunks(16), endChunks(16),
 	rules(GameRule::DEFAULTS),
 	dayOffset(0),
 	loadedPlayerTag(NULL)
@@ -72,7 +73,7 @@ LevelData::LevelData( const LevelData& rhs )
 	time(rhs.time),
 	dimension(rhs.dimension),
 	worldFlags(rhs.worldFlags),
-	worldChunks(rhs.worldChunks),
+	worldChunks(rhs.worldChunks), netherChunks(rhs.netherChunks), endChunks(rhs.endChunks),
 	rules(rhs.rules),
 	dayOffset(rhs.dayOffset),
 	storageVersion(rhs.storageVersion),
@@ -103,6 +104,8 @@ LevelData& LevelData::operator=( const LevelData& rhs )
 		dimension	= rhs.dimension;
 		worldFlags	= rhs.worldFlags;
 		worldChunks	= rhs.worldChunks;
+		netherChunks = rhs.netherChunks;
+		endChunks = rhs.endChunks;
 		rules		= rhs.rules;
 		dayOffset	= rhs.dayOffset;
 		spawnMobs	= rhs.spawnMobs;
@@ -198,6 +201,8 @@ void LevelData::setTagData( CompoundTag* tag, CompoundTag* playerTag )
 	tag->putInt("thunderTime", weather.thunderTime);
 	tag->putInt("raining", weather.raining | weather.thundering << 1);
 	tag->putInt("WorldChunks", worldChunks);
+	tag->putInt("NetherChunks", netherChunks);
+	tag->putInt("EndChunks", endChunks);
 	tag->putInt("Rules", rules);
 	tag->putLong("DayOffset", dayOffset);
 
@@ -226,6 +231,10 @@ void LevelData::getTagData( const CompoundTag* tag )
 	weather.raining = (tag->getInt("raining") & 1) != 0;
 	weather.thundering = (tag->getInt("raining") & 2) != 0;
 	worldChunks = tag->contains("WorldChunks") ? tag->getInt("WorldChunks") : 16;
+	// a Nether or End from before they grew stays as it is; one that nobody has seen yet gets the new size
+	const bool big = worldChunks > 16;
+	netherChunks = tag->contains("NetherChunks") ? tag->getInt("NetherChunks") : big && !(worldFlags & BUILT_NETHER) ? BIG_NETHER_CHUNKS : 16;
+	endChunks = tag->contains("EndChunks") ? tag->getInt("EndChunks") : big && !(worldFlags & BUILT_END) ? BIG_END_CHUNKS : 16;
 	// in worlds from before there were rules, fires have always stayed where they are
 	rules = tag->contains("Rules") ? tag->getInt("Rules") : GameRule::DEFAULTS & ~(1 << GameRule::FIRE_SPREADS);
 	dayOffset = tag->contains("DayOffset") ? (long)tag->getLong("DayOffset") : 0;

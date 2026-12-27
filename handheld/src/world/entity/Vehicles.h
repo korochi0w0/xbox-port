@@ -18,7 +18,6 @@ public:
 	void addAdditonalSaveData(CompoundTag* tag) {}
 	void readAdditionalSaveData(CompoundTag* tag) {}
 	Player* driver();
-	void setRider(int id) { rider = id; }
 	int rider, hurtTicks, damage;
 protected:
 	virtual void drop() = 0;

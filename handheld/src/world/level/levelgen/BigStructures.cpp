@@ -5,6 +5,8 @@
 #include "../biome/Biome.h"
 #include "../biome/BiomeSource.h"
 #include "../chunk/LevelChunk.h"
+#include "../chunk/ChunkCache.h"
+#include "../LevelSettings.h"
 #include "../dimension/OtherDimensions.h"
 #include "../storage/LevelData.h"
 #include "../tile/Tile.h"
@@ -357,7 +359,7 @@ enum { ISLE_TOP = 48, ISLE_WIDE = 30 };
 
 void endCities(Level* level) {
 	if (!library.ready()) return;
-	const int C = EndDimension::CENTER;
+	const int C = EndDimension::center();
 	for (int k = 0; k < 2; ++k) {
 		const int cx = CORNERS[k][0], cz = CORNERS[k][1];
 		island(level, cx, cz, ISLE_TOP, ISLE_WIDE, level->getSeed() + k);
@@ -382,17 +384,162 @@ void endCities(Level* level) {
 	library.letGo();
 }
 
+//
+// The full size End: void around the dragon's island, then islands out to the edge, four of them with a city
+//
+static bool bigEnd() { return LEVEL_WIDTH > 256; }
+
+const std::vector<Isle>& isles(long seed) {
+	static std::vector<Isle> all;
+	static long made = 0; static int width = 0;
+	if (width == LEVEL_WIDTH && made == seed) return all;
+	made = seed; width = LEVEL_WIDTH;
+	all.clear();
+	Random r(seed ^ 0x15E5);
+	const int C = EndDimension::center();
+	for (int k = 0; k < 4; ++k) {
+		const int far_ = 165 + r.nextInt(50), side = 165 + r.nextInt(50);
+		Isle i = { C + (k & 1 ? far_ : -far_), C + (k & 2 ? side : -side), 38 + r.nextInt(10), 54 + r.nextInt(8), k };
+		all.push_back(i);
+	}
+	const int CELL = 72, n = LEVEL_WIDTH / CELL;
+	for (int a = 0; a < n; ++a) for (int b = 0; b < n; ++b) {
+		Isle i = { a * CELL + CELL / 2 + r.nextInt(41) - 20, b * CELL + CELL / 2 + r.nextInt(41) - 20, 0, 46 + r.nextInt(22), -1 };
+		i.radius = r.nextInt(3) == 0 ? 6 + r.nextInt(8) : 16 + r.nextInt(20);
+		const bool wanted = r.nextInt(5) != 0;
+		const float d = Mth::sqrt((float)((i.x - C) * (i.x - C) + (i.z - C) * (i.z - C)));
+		if (!wanted || d - i.radius < 150 || i.x - i.radius < 10 || i.z - i.radius < 10 || i.x + i.radius > LEVEL_WIDTH - 10 || i.z + i.radius > LEVEL_DEPTH - 10) continue;
+		bool room = true;
+		for (int k = 0; k < 4 && room; ++k) room = (i.x - all[k].x) * (i.x - all[k].x) + (i.z - all[k].z) * (i.z - all[k].z) > (i.radius + all[k].radius + 10) * (i.radius + all[k].radius + 10);
+		if (room) all.push_back(i);
+	}
+	return all;
+}
+
+static struct { long seed; bool planned[4]; Pieces pieces[4]; int gx[4], gz[4]; } s_cities;
+
+static const Pieces& cityOf(Level* level, int k) {
+	if (s_cities.seed != level->getSeed()) { s_cities.seed = level->getSeed(); for (int i = 0; i < 4; ++i) { s_cities.planned[i] = false; Pieces().swap(s_cities.pieces[i]); } }
+	if (s_cities.planned[k] || !library.ready()) return s_cities.pieces[k];
+	s_cities.planned[k] = true;
+	const Isle isle = isles(level->getSeed())[k];
+	Pieces& best = s_cities.pieces[k];
+	const int C = EndDimension::center();
+	int most = 0;
+	for (int i = 0; i < 200 && most <= 45; ++i) {
+		City city(level->getSeed() * 31 + k * 7919 + i);
+		const int rot = city.random.nextInt(4);
+		city.plan(P(isle.x, isle.top, isle.z), rot);
+		bool fits = city.shipped || k > 1; // two of the four are sure to have their ship
+		for (unsigned p = 0; p < city.pieces.size() && fits; ++p) {
+			const Piece& q = city.pieces[p];
+			const float nx = (float)Mth::clamp(C, q.lo.x, q.hi.x) - C, nz = (float)Mth::clamp(C, q.lo.z, q.hi.z) - C;
+			fits = q.lo.x > 3 && q.lo.z > 3 && q.hi.x < LEVEL_WIDTH - 4 && q.hi.z < LEVEL_DEPTH - 4 && q.hi.y < 125 && nx * nx + nz * nz > 110 * 110;
+		}
+		if (fits && (int)city.pieces.size() > most) { most = city.pieces.size(); best.swap(city.pieces); }
+	}
+	// the way back stands on the side towards the middle, clear of the houses
+	s_cities.gx[k] = isle.x; s_cities.gz[k] = isle.z;
+	for (int n = 0; n < 24; ++n) {
+		const float a = atan2f((float)(C - isle.z), (float)(C - isle.x)) + (n & 1 ? 1 : -1) * ((n + 1) / 2) * 0.26f;
+		const int x = isle.x + (int)(cosf(a) * (isle.radius - 10)), z = isle.z + (int)(sinf(a) * (isle.radius - 10));
+		bool clear = true;
+		for (unsigned p = 0; p < best.size() && clear; ++p) clear = x + 4 < best[p].lo.x || x - 4 > best[p].hi.x || z + 4 < best[p].lo.z || z - 4 > best[p].hi.z;
+		s_cities.gx[k] = x; s_cities.gz[k] = z;
+		if (clear) break;
+	}
+	LOGI("End city at %d %d: %d pieces\n", isle.x, isle.z, most);
+	return best;
+}
+
+static bool lonely(Level* level, int x, int y, int z, int but) {
+	static const int X[4] = { 0, 0, -1, 1 }, Z[4] = { -1, 1, 0, 0 };
+	for (int f = 0; f < 4; ++f) if (f != but && !level->isEmptyTile(x + X[f], y, z + Z[f])) return false;
+	return true;
+}
+
+/// Java's ChorusFlowerBlock.generatePlant
+static void chorus(Level* level, const P& p, Random& r, const P& root, int depth) {
+	static const int X[4] = { 0, 0, -1, 1 }, Z[4] = { -1, 1, 0, 0 };
+	const int tall = r.nextInt(4) + 1 + (depth == 0);
+	for (int j = 1; j <= tall; ++j) {
+		if (p.y + j > 120 || !lonely(level, p.x, p.y + j, p.z, -1)) return;
+		put(level, p.x, p.y + j, p.z, CHORUS_PLANT, 0);
+	}
+	bool arms = false;
+	if (depth < 4) for (int n = r.nextInt(4) + (depth == 0); n > 0; --n) {
+		const int f = r.nextInt(4);
+		const P q(p.x + X[f], p.y + tall, p.z + Z[f]);
+		if (Mth::abs((float)(q.x - root.x)) >= 7 || Mth::abs((float)(q.z - root.z)) >= 7 || !level->isEmptyTile(q.x, q.y, q.z) || !level->isEmptyTile(q.x, q.y - 1, q.z) || !lonely(level, q.x, q.y, q.z, f ^ 1)) continue;
+		arms = true;
+		put(level, q.x, q.y, q.z, CHORUS_PLANT, 0);
+		chorus(level, q, r, root, depth + 1);
+	}
+	if (!arms) put(level, p.x, p.y + tall, p.z, CHORUS_FLOWER, 5);
+}
+
+static void frame(Level* level, int x, int y, int z, bool open, const Clip& clip) {
+	for (int dy = -2; dy <= 2; ++dy) for (int dx = -1; dx <= 1; ++dx) for (int dz = -1; dz <= 1; ++dz) {
+		if (x + dx < clip.x0 || x + dx > clip.x1 || z + dz < clip.z0 || z + dz > clip.z1) continue;
+		const bool mid = dx == 0 && dz == 0;
+		if (dy == 0) put(level, x + dx, y, z + dz, mid && open ? END_GATEWAY : 0, 0);
+		else if (Mth::abs(dy) == 2) put(level, x + dx, y + dy, z + dz, mid ? 7 : 0, 0);
+		else put(level, x + dx, y + dy, z + dz, mid || dx == 0 || dz == 0 ? 7 : 0, 0);
+	}
+}
+
+void endLand(Level* level, int xt, int zt, Random& random) {
+	if (!bigEnd()) return;
+	const Clip clip = { xt * 16 + 8, zt * 16 + 8, xt * 16 + 23, zt * 16 + 23 };
+	const int C = EndDimension::center(), mx = clip.x0 + 8 - C, mz = clip.z0 + 8 - C;
+	if (mx * mx + mz * mz < 120 * 120) return;
+	const std::vector<Isle>& all = isles(level->getSeed());
+	bool city = false;
+	if (level->rule(GameRule::STRUCTURES)) for (int k = 0; k < 4; ++k) {
+		if (Mth::abs((float)(clip.x0 + 8 - all[k].x)) > 180 || Mth::abs((float)(clip.z0 + 8 - all[k].z)) > 180) continue;
+		const Pieces& pieces = cityOf(level, k);
+		for (unsigned i = 0; i < pieces.size(); ++i) {
+			const Piece& p = pieces[i];
+			if (clip.x1 < p.lo.x || clip.x0 > p.hi.x || clip.z1 < p.lo.z || clip.z0 > p.hi.z) continue;
+			build(level, p, clip, CITY);
+			city = true;
+		}
+		const int gx = s_cities.gx[k], gz = s_cities.gz[k];
+		if (gx + 1 >= clip.x0 && gx - 1 <= clip.x1 && gz + 1 >= clip.z0 && gz - 1 <= clip.z1) { frame(level, gx, all[k].top + 3, gz, true, clip); city = true; }
+	}
+	if (city) return;
+	for (int n = random.nextInt(5); n > 0; --n) {
+		const int x = clip.x0 + random.nextInt(16), z = clip.z0 + random.nextInt(16);
+		int y = 90;
+		while (y > 20 && level->isEmptyTile(x, y, z)) --y;
+		if (level->getTile(x, y, z) != Tile::whiteStone->id) continue;
+		const P p(x, y + 1, z);
+		put(level, p.x, p.y, p.z, CHORUS_PLANT, 0);
+		chorus(level, p, random, p, 0);
+	}
+}
+
 static void gate(int k, int back, int& x, int& z) {
-	const int C = EndDimension::CENTER, s = k ? 1 : -1;
+	if (bigEnd()) { // one at each corner of the dragon's island, to the city out that way
+		const int C = EndDimension::center();
+		x = back ? s_cities.gx[k] : C + (k & 1 ? 38 : -38); z = back ? s_cities.gz[k] : C + (k & 2 ? 38 : -38);
+		return;
+	}
+	const int C = EndDimension::center(), s = k ? 1 : -1;
 	x = back ? CORNERS[k][0] - s * 18 : C + s * 38; z = back ? CORNERS[k][1] - s * 18 : C + s * 38;
 }
 
 void through(Level* level, int x, int z, Entity* who) {
-	for (int k = 0; k < 2; ++k) for (int back = 0; back < 2; ++back) {
+	if (bigEnd()) for (int k = 0; k < 4; ++k) cityOf(level, k);
+	for (int k = 0; k < (bigEnd() ? 4 : 2); ++k) for (int back = 0; back < 2; ++back) {
 		int gx, gz;
 		gate(k, back, gx, gz);
 		if (Mth::abs(gx - x) > 2 || Mth::abs(gz - z) > 2) continue;
 		gate(k, !back, gx, gz);
+		if (bigEnd() && level->getChunkSource()->isChunkCache) { // the land there has to be made first
+			who->moveTo(gx + 2.5f, 100, gz + 2.5f, who->yRot, who->xRot);
+			((ChunkCache*)level->getChunkSource())->loadAround(gx >> 4, gz >> 4, 1);
+		}
 		int y = 100;
 		while (y > 20 && level->getTile(gx + 2, y, gz + 2) != Tile::whiteStone->id) --y;
 		if (y <= 20) { y = ISLE_TOP; put(level, gx + 2, y, gz + 2, Tile::whiteStone->id, 0); }
@@ -406,6 +553,16 @@ void through(Level* level, int x, int z, Entity* who) {
 
 /// Java opens one in the sky when the dragon dies. Here they stand at the edge towards each city, with one back
 void gateway(Level* level, bool open) {
+	if (bigEnd()) { // the ones back are made with their islands
+		const Clip all = { 1, 1, LEVEL_WIDTH - 2, LEVEL_DEPTH - 2 };
+		for (int k = 0; k < 4; ++k) {
+			int x, z, y = 100;
+			gate(k, 0, x, z);
+			while (y > 20 && level->getTile(x, y, z) != Tile::whiteStone->id) --y;
+			frame(level, x, (y > 20 ? y : ISLE_TOP) + 3, z, open, all);
+		}
+		return;
+	}
 	for (int k = 0; k < 2; ++k) for (int back = 0; back < 2; ++back) {
 		int x, z, y = 100;
 		gate(k, back, x, z);
